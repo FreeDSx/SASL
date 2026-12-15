@@ -88,6 +88,21 @@ final readonly class ScramChallenge implements ChallengeInterface
     private const HMAC_SERVER_KEY = 'Server Key';
 
     /**
+     * The GS2 channel binding flag of a client binding the channel, followed by "=" and the binding type.
+     */
+    private const CBIND_FLAG_BINDS = 'p';
+
+    /**
+     * The GS2 channel binding flag of a client that does not support channel binding.
+     */
+    private const CBIND_FLAG_UNSUPPORTED = 'n';
+
+    /**
+     * The GS2 channel binding flag of a client that supports channel binding but thinks the server does not.
+     */
+    private const CBIND_FLAG_SERVER_UNSUPPORTED = 'y';
+
+    /**
      * Context keys used to thread state between challenge invocations.
      */
     private const CTX_GS2_HEADER = 'scram-gs2-header';
@@ -107,6 +122,14 @@ final readonly class ScramChallenge implements ChallengeInterface
     private const CTX_SERVER_FIRST = 'scram-server-first';
 
     private const INVALID_PROOF = 'e=invalid-proof';
+
+    private const BINDINGS_DONT_MATCH = 'e=channel-bindings-dont-match';
+
+    private const SERVER_DOES_SUPPORT_BINDING = 'e=server-does-support-channel-binding';
+
+    private const BINDING_NOT_SUPPORTED = 'e=channel-binding-not-supported';
+
+    private const UNSUPPORTED_BINDING_TYPE = 'e=unsupported-channel-binding-type';
 
     private readonly SaslContext $context;
 
@@ -216,9 +239,9 @@ final readonly class ScramChallenge implements ChallengeInterface
         if ($this->isChannelBinding) {
             $cbindType = $options->getCbindType() ?? 'tls-unique';
             $this->validateCbindType($cbindType);
-            $gs2Header = 'p=' . $cbindType . ',,';
+            $gs2Header = self::CBIND_FLAG_BINDS . '=' . $cbindType . ',,';
         } else {
-            $gs2Header = 'n,,';
+            $gs2Header = self::CBIND_FLAG_UNSUPPORTED . ',,';
         }
 
         # RFC 5802 §2: apply SASLprep before encoding the username.
@@ -333,9 +356,20 @@ final readonly class ScramChallenge implements ChallengeInterface
             ));
         }
 
-        $clientFirstBare = $this->extractClientFirstBare($rawClientFirst);
+        $gs2Header = $clientFirst->getStringOrFail(
+            ScramEncoder::GS2_HEADER,
+            'Unable to parse GS2 header from client-first-message.',
+        );
+        $clientFirstBare = substr(
+            $rawClientFirst,
+            strlen($gs2Header),
+        );
         $serverFirst = 'r=' . $fullNonce . ',s=' . base64_encode($salt) . ',i=' . $iterations;
 
+        $this->context->set(
+            self::CTX_GS2_HEADER,
+            $gs2Header,
+        );
         $this->context->set(self::CTX_CLIENT_FIRST_BARE, $clientFirstBare);
         $this->context->set(self::CTX_NONCE, $fullNonce);
         $this->context->set(self::CTX_SALT, $salt);
@@ -362,14 +396,24 @@ final readonly class ScramChallenge implements ChallengeInterface
     ): string {
         $this->context->setIsComplete(true);
 
-        $password = $options->getPassword();
-        if ($password === null) {
-            return self::INVALID_PROOF;
-        }
-
         $fullNonce = $this->context->getString(self::CTX_NONCE);
         $clientNonce = $clientFinal->getString('r');
         if ($clientNonce !== $fullNonce) {
+            return self::INVALID_PROOF;
+        }
+
+        # The binding is judged before any per-user state, which keeps it from telling unknown users apart.
+        $bindingError = $this->channelBindingError(
+            $clientFinal,
+            $options,
+        );
+        if ($bindingError !== null) {
+            return $bindingError;
+        }
+
+        $password = $options->getPassword();
+
+        if ($password === null) {
             return self::INVALID_PROOF;
         }
 
@@ -401,25 +445,90 @@ final readonly class ScramChallenge implements ChallengeInterface
     }
 
     /**
-     * Strips the GS2 header from the client-first-message, returning only the bare portion.
-     *
-     * GS2 header formats end with ',,': 'n,,', 'y,,', or 'p=type,,'.
+     * RFC 5802 section 6: the error to answer when the client's channel binding flag or c= value is refused, else null.
+     */
+    private function channelBindingError(
+        Message $clientFinal,
+        ScramOptions $options,
+    ): ?string {
+        $gs2Header = $this->context->getString(self::CTX_GS2_HEADER);
+        $flag = $gs2Header[0] ?? '';
+
+        if ($flag === self::CBIND_FLAG_BINDS) {
+            return $this->boundChannelError(
+                $gs2Header,
+                $clientFinal,
+                $options,
+            );
+        }
+        if ($flag === self::CBIND_FLAG_SERVER_UNSUPPORTED && $options->getCbindData() !== null) {
+            return self::SERVER_DOES_SUPPORT_BINDING;
+        }
+        # A -PLUS mechanism exists only to bind the channel, which a client sending "n" or "y" declines.
+        if ($this->isChannelBinding) {
+            return self::BINDINGS_DONT_MATCH;
+        }
+
+        return $this->isBindingEchoed(
+            $clientFinal,
+            $gs2Header,
+        ) ? null : self::BINDINGS_DONT_MATCH;
+    }
+
+    /**
+     * The error for a client asking to bind the channel, else null once its c= value carries this channel's data.
+     */
+    private function boundChannelError(
+        string $gs2Header,
+        Message $clientFinal,
+        ScramOptions $options,
+    ): ?string {
+        $cbindData = $options->getCbindData();
+
+        if (!$this->isChannelBinding || $cbindData === null) {
+            return self::BINDING_NOT_SUPPORTED;
+        }
+
+        $requestedType = substr(
+            explode(
+                ',',
+                $gs2Header,
+                2,
+            )[0],
+            2,
+        );
+
+        if ($requestedType !== $this->serverBindingType($options)) {
+            return self::UNSUPPORTED_BINDING_TYPE;
+        }
+
+        return $this->isBindingEchoed(
+            $clientFinal,
+            $gs2Header . $cbindData,
+        ) ? null : self::BINDINGS_DONT_MATCH;
+    }
+
+    /**
+     * The binding type the server's data belongs to, which data supplied without a type leaves unknown.
      *
      * @throws SaslException
      */
-    private function extractClientFirstBare(string $clientFirst): string
+    private function serverBindingType(ScramOptions $options): string
     {
-        $pos = strpos(
-            $clientFirst,
-            ',,',
-        );
-        if ($pos === false) {
-            throw new SaslException('Unable to parse GS2 header from client-first-message.');
-        }
+        return $options->getCbindType()
+            ?? throw new SaslException('Channel binding data was supplied without its channel binding type.');
+    }
 
-        return substr(
-            $clientFirst,
-            $pos + 2,
+    /**
+     * Whether the client's c= value is the base64 channel binding input this server expects.
+     */
+    private function isBindingEchoed(
+        Message $clientFinal,
+        string $cbindInput,
+    ): bool {
+        return hash_equals(
+            base64_encode($cbindInput),
+            $clientFinal->getString('c'),
         );
     }
 

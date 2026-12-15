@@ -17,6 +17,7 @@ use FreeDSx\Sasl\Challenge\ScramChallenge;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\HashAlgorithm;
 use FreeDSx\Sasl\Options\ScramOptions;
+use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -384,6 +385,262 @@ final class ScramChallengeTest extends TestCase
         );
     }
 
+    public function testServerRefusesABindingValueThatDoesNotEchoTheGs2Header(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'n,,',
+            $this->clientFinalFor('y,,'),
+            new ScramOptions(),
+        );
+
+        self::assertSame(
+            'e=channel-bindings-dont-match',
+            $context->getResponse(),
+        );
+        self::assertFalse($context->isAuthenticated());
+    }
+
+    public function testServerRefusesABindingRequestOnAMechanismWithoutBinding(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'p=tls-unique,,',
+            $this->clientFinalFor(
+                'p=tls-unique,,',
+                'data',
+            ),
+            (new ScramOptions())
+                ->setCbindType('tls-unique')
+                ->setCbindData('data'),
+        );
+
+        self::assertSame(
+            'e=channel-binding-not-supported',
+            $context->getResponse(),
+        );
+    }
+
+    public function testServerRefusesTheYFlagWhenItCanBindTheChannel(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'y,,',
+            $this->clientFinalFor('y,,'),
+            (new ScramOptions())
+                ->setCbindType('tls-server-end-point')
+                ->setCbindData('data'),
+        );
+
+        self::assertSame(
+            'e=server-does-support-channel-binding',
+            $context->getResponse(),
+        );
+    }
+
+    public function testServerAcceptsTheYFlagWhenItCannotBindTheChannel(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'y,,',
+            $this->clientFinalFor('y,,'),
+            new ScramOptions(),
+        );
+
+        self::assertTrue($context->isAuthenticated());
+    }
+
+    public function testBindingServerRefusesAClientThatDeclinesBinding(): void
+    {
+        $context = $this->serverFinalFor(
+            self::bindingServer(),
+            'n,,',
+            $this->clientFinalFor('n,,'),
+            (new ScramOptions())
+                ->setCbindType('tls-server-end-point')
+                ->setCbindData('data'),
+        );
+
+        self::assertSame(
+            'e=channel-bindings-dont-match',
+            $context->getResponse(),
+        );
+    }
+
+    public function testBindingServerRefusesABindingTypeItHasNoDataFor(): void
+    {
+        $context = $this->serverFinalFor(
+            self::bindingServer(),
+            'p=tls-unique,,',
+            $this->clientFinalFor(
+                'p=tls-unique,,',
+                'data',
+            ),
+            (new ScramOptions())
+                ->setCbindType('tls-server-end-point')
+                ->setCbindData('data'),
+        );
+
+        self::assertSame(
+            'e=unsupported-channel-binding-type',
+            $context->getResponse(),
+        );
+    }
+
+    public function testBindingServerRefusesDataFromAnotherChannel(): void
+    {
+        $context = $this->serverFinalFor(
+            self::bindingServer(),
+            'p=tls-server-end-point,,',
+            $this->clientFinalFor(
+                'p=tls-server-end-point,,',
+                'relayed',
+            ),
+            (new ScramOptions())
+                ->setCbindType('tls-server-end-point')
+                ->setCbindData('data'),
+        );
+
+        self::assertSame(
+            'e=channel-bindings-dont-match',
+            $context->getResponse(),
+        );
+    }
+
+    public function testServerJudgesTheBindingBeforeKnowingWhetherTheUserHasAPassword(): void
+    {
+        $server = self::server();
+        $server->challenge(
+            'n,,n=user,r=' . self::CNONCE,
+            (new ScramOptions())
+                ->setNonce(self::SNONCE)
+                ->setSalt((string) base64_decode(self::SALT_B64))
+                ->setIterations(self::ITERATIONS),
+        );
+
+        self::assertSame(
+            'e=channel-bindings-dont-match',
+            $server->challenge($this->clientFinalFor('y,,'))->getResponse(),
+        );
+    }
+
+    public function testBindingServerWithoutDataRefusesTheYFlag(): void
+    {
+        $context = $this->serverFinalFor(
+            self::bindingServer(),
+            'y,,',
+            $this->clientFinalFor('y,,'),
+            new ScramOptions(),
+        );
+
+        self::assertSame(
+            'e=channel-bindings-dont-match',
+            $context->getResponse(),
+        );
+    }
+
+    public function testBindingServerWithoutDataRefusesABindingRequest(): void
+    {
+        $context = $this->serverFinalFor(
+            self::bindingServer(),
+            'p=tls-server-end-point,,',
+            $this->clientFinalFor(
+                'p=tls-server-end-point,,',
+                'data',
+            ),
+            new ScramOptions(),
+        );
+
+        self::assertSame(
+            'e=channel-binding-not-supported',
+            $context->getResponse(),
+        );
+    }
+
+    public function testServerWithBindingDataAcceptsAClientThatCannotBind(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'n,,',
+            $this->clientFinalFor('n,,'),
+            (new ScramOptions())
+                ->setCbindType('tls-server-end-point')
+                ->setCbindData('data'),
+        );
+
+        self::assertTrue($context->isAuthenticated());
+    }
+
+    public function testServerAuthenticatesAClientFirstCarryingAnAuthzid(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'n,a=admin,',
+            $this->clientFinalFor('n,a=admin,'),
+            new ScramOptions(),
+        );
+
+        self::assertTrue($context->isAuthenticated());
+        self::assertSame(
+            'admin',
+            $context->get(SaslContext::AUTHZID),
+        );
+    }
+
+    public function testBindingServerRefusesDataSuppliedWithoutItsType(): void
+    {
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('Channel binding data was supplied without its channel binding type.');
+
+        $this->serverFinalFor(
+            self::bindingServer(),
+            'p=tls-server-end-point,,',
+            $this->clientFinalFor(
+                'p=tls-server-end-point,,',
+                'data',
+            ),
+            (new ScramOptions())->setCbindData('data'),
+        );
+    }
+
+    public function testChannelBindingClientServerRoundTrip(): void
+    {
+        $client = new ScramChallenge(
+            false,
+            HashAlgorithm::SHA256,
+            true,
+        );
+        $server = new ScramChallenge(
+            true,
+            HashAlgorithm::SHA256,
+            true,
+        );
+
+        $clientFirst = $client->challenge(
+            null,
+            (new ScramOptions())
+                ->setUsername(self::USERNAME)
+                ->setCbindType('tls-server-end-point'),
+        )->getResponse();
+        $serverFirst = $server->challenge((string) $clientFirst)->getResponse();
+        $clientFinal = $client->challenge(
+            (string) $serverFirst,
+            (new ScramOptions())
+                ->setPassword(self::PASSWORD)
+                ->setCbindData('data'),
+        )->getResponse();
+        $serverContext = $server->challenge(
+            (string) $clientFinal,
+            (new ScramOptions())
+                ->setPassword(self::PASSWORD)
+                ->setCbindType('tls-server-end-point')
+                ->setCbindData('data'),
+        );
+
+        self::assertTrue($serverContext->isAuthenticated());
+        self::assertTrue($client->challenge($serverContext->getResponse())->isAuthenticated());
+    }
+
     public function testFullClientServerRoundTrip(): void
     {
         $client = new ScramChallenge(false, HashAlgorithm::SHA256);
@@ -415,5 +672,82 @@ final class ScramChallengeTest extends TestCase
         $clientContext = $client->challenge($serverFinal);
         self::assertTrue($clientContext->isComplete());
         self::assertTrue($clientContext->isAuthenticated());
+    }
+
+    private static function server(): ScramChallenge
+    {
+        return new ScramChallenge(
+            true,
+            HashAlgorithm::SHA1,
+        );
+    }
+
+    private static function bindingServer(): ScramChallenge
+    {
+        return new ScramChallenge(
+            true,
+            HashAlgorithm::SHA1,
+            true,
+        );
+    }
+
+    /**
+     * Runs the RFC 5802 vector exchange on the server with the given GS2 header and client-final-message.
+     */
+    private function serverFinalFor(
+        ScramChallenge $server,
+        string $gs2Header,
+        string $clientFinal,
+        ScramOptions $finalOptions,
+    ): SaslContext {
+        $server->challenge(
+            $gs2Header . 'n=user,r=' . self::CNONCE,
+            (new ScramOptions())
+                ->setNonce(self::SNONCE)
+                ->setSalt((string) base64_decode(self::SALT_B64))
+                ->setIterations(self::ITERATIONS),
+        );
+
+        return $server->challenge(
+            $clientFinal,
+            $finalOptions->setPassword(self::PASSWORD),
+        );
+    }
+
+    /**
+     * A client-final-message with a valid proof over the RFC 5802 vector, binding the given GS2 header and data.
+     */
+    private function clientFinalFor(
+        string $gs2Header,
+        string $cbindData = '',
+    ): string {
+        $nonce = self::CNONCE . self::SNONCE;
+        $withoutProof = 'c=' . base64_encode($gs2Header . $cbindData) . ',r=' . $nonce;
+        $authMessage = 'n=user,r=' . self::CNONCE . ',' . self::SERVER_FIRST . ',' . $withoutProof;
+        $saltedPassword = hash_pbkdf2(
+            'sha1',
+            self::PASSWORD,
+            (string) base64_decode(self::SALT_B64),
+            self::ITERATIONS,
+            0,
+            true,
+        );
+        $clientKey = hash_hmac(
+            'sha1',
+            'Client Key',
+            $saltedPassword,
+            true,
+        );
+        $clientSignature = hash_hmac(
+            'sha1',
+            $authMessage,
+            sha1(
+                $clientKey,
+                true,
+            ),
+            true,
+        );
+
+        return $withoutProof . ',p=' . base64_encode($clientKey ^ $clientSignature);
     }
 }
