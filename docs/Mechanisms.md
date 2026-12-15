@@ -287,9 +287,14 @@ Modern salted challenge-response mechanisms using PBKDF2 key derivation and HMAC
 
 **Round 2 (server-final):**
 
-| Setter                | Default      | Description                              |
-|-----------------------|--------------|------------------------------------------|
-| `setPassword(string)` | *(required)* | User password to verify the client proof |
+| Setter                 | Default      | Description                                          |
+|------------------------|--------------|------------------------------------------------------|
+| `setPassword(string)`  | *(required)* | User password to verify the client proof             |
+| `setCbindType(string)` | *(none)*     | Type of the channel binding data, required with it   |
+| `setCbindData(string)` | *(none)*     | Raw channel binding data of the server's TLS channel |
+
+The server always checks the client's channel binding (RFC 5802 section 6). A `-PLUS` server refuses every client
+until it is given the binding data, and any server given that data refuses a client claiming the server cannot bind.
 
 ### Example (client)
 

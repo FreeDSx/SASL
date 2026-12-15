@@ -37,7 +37,7 @@ final readonly class ScramEncoder implements EncoderInterface
     /**
      * Message key under which the raw GS2 header bytes are stored.
      */
-    private const GS2_HEADER = 'gs2-header';
+    public const GS2_HEADER = 'gs2-header';
 
     /**
      * Encodes a Message into a SCRAM comma-separated attr=value string.
