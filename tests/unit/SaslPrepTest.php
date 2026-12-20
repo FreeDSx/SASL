@@ -62,6 +62,12 @@ final class SaslPrepTest extends TestCase
             ["hello\u{3000}world", 'hello world', 'ideographic space (U+3000) is mapped to ASCII space'],
             ["hello\u{2028}world", 'hello world', 'line separator (U+2028) is mapped to ASCII space'],
             ["hello\u{2000}world", 'hello world', 'en quad (U+2000) is mapped to ASCII space'],
+
+            // RFC 3454 section 7 NFKC normalization, the first two from the RFC 4013 section 3 examples
+            ["\u{00AA}", 'a', 'feminine ordinal indicator (U+00AA) is normalized to "a"'],
+            ["\u{2168}", 'IX', 'roman numeral nine (U+2168) is normalized to "IX"'],
+            ["cafe\u{0301}", "caf\u{00E9}", 'a decomposed accent is composed'],
+            ["\u{FF50}\u{FF41}\u{FF53}\u{FF53}", 'pass', 'fullwidth letters are normalized to ASCII'],
         ];
     }
 
@@ -103,6 +109,8 @@ final class SaslPrepTest extends TestCase
 
             // C.9 — Tagging characters
             'tag space (U+E0020)' => ["pass\u{E0020}word"],
+
+            'invalid UTF-8' => ["pass\xC3\x28word"],
         ];
     }
 }

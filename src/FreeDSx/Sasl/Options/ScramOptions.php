@@ -13,18 +13,22 @@ declare(strict_types=1);
 
 namespace FreeDSx\Sasl\Options;
 
+use FreeDSx\Sasl\Mechanism\ScramCredential;
+
 /**
  * Options for the SCRAM challenge.
  *
  * Client-first: set username (required), and optionally cnonce and cbindType.
  * Client-final: set password (required), and optionally cbindData.
- * Server-first: optionally set nonce, salt, and iterations.
- * Server-final: set password (required for verification).
+ * Server-first: optionally set nonce, and either a stored credential or a salt and iterations.
+ * Server-final: set the stored credential or the password (one is required for verification).
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 final class ScramOptions implements ChallengeOptionsInterface
 {
+    private ?ScramCredential $credential = null;
+
     private ?string $username = null;
 
     private ?string $cnonce = null;
@@ -133,6 +137,21 @@ final class ScramOptions implements ChallengeOptionsInterface
     public function setIterations(int $iterations): self
     {
         $this->iterations = $iterations;
+
+        return $this;
+    }
+
+    public function getCredential(): ?ScramCredential
+    {
+        return $this->credential;
+    }
+
+    /**
+     * The stored credential a server verifies against in place of a password, salt and iterations, of the same hash.
+     */
+    public function setCredential(ScramCredential $credential): self
+    {
+        $this->credential = $credential;
 
         return $this;
     }

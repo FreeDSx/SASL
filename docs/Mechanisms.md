@@ -296,6 +296,30 @@ Modern salted challenge-response mechanisms using PBKDF2 key derivation and HMAC
 The server always checks the client's channel binding (RFC 5802 section 6). A `-PLUS` server refuses every client
 until it is given the binding data, and any server given that data refuses a client claiming the server cannot bind.
 
+### Stored credentials (`ScramCredential`)
+
+A server can keep the salt, iteration count, StoredKey and ServerKey (RFC 5802 section 2.2) instead of the password.
+Give the credential with `setCredential()` in both server rounds, in place of `setSalt()`, `setIterations()` and
+`setPassword()`. Its hash must match the mechanism's, else the server throws. `isPassword()` checks a cleartext
+password against it.
+
+```php
+use FreeDSx\Sasl\Mechanism\HashAlgorithm;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
+use FreeDSx\Sasl\Options\ScramOptions;
+
+// Derive once, when the password is set, and store the RFC 5803 form.
+$stored = ScramCredential::derive(
+    HashAlgorithm::SHA256,
+    'secret',
+    random_bytes(16),
+    15000,
+)->toString();
+
+// Verify a client with it.
+$options = (new ScramOptions())->setCredential(ScramCredential::fromString($stored));
+```
+
 ### Example (client)
 
 ```php

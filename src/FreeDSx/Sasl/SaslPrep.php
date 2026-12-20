@@ -14,15 +14,17 @@ declare(strict_types=1);
 namespace FreeDSx\Sasl;
 
 use FreeDSx\Sasl\Exception\SaslException;
+use Normalizer;
+
+use function is_string;
 
 /**
  * Implements the SASLprep string preparation profile (RFC 4013) over the stringprep framework (RFC 3454).
  *
- * Implements: B.1 map-to-nothing, C.1.2 space mapping, and prohibition checks C.2.1–C.2.2 (partial),
- * C.3–C.4 (BMP only), C.5 (via UTF-8 validity), C.6–C.9.
+ * Implements: B.1 map-to-nothing, C.1.2 space mapping, NFKC normalization, and prohibition checks C.2.1–C.2.2
+ * (partial), C.3–C.4 (BMP only), C.5 (via UTF-8 validity), C.6–C.9.
  *
- * Known gaps: NFKC normalization (requires ext-intl; affects non-ASCII inputs with multiple Unicode
- * representations), bidi check (RFC 3454 §6), supplementary-plane private use / non-character code
+ * Known gaps: bidi check (RFC 3454 §6), supplementary-plane private use / non-character code
  * points (C.3/C.4), and non-C1 scattered control points (C.2.2). ASCII-only inputs are fully compliant.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -154,7 +156,12 @@ final class SaslPrep
             $input
         );
 
-        // @TODO Step 3: Unicode NFKC normalization (RFC 3454 §7).
+        if (!mb_check_encoding($input, 'UTF-8')) {
+            throw new SaslException('The string is not valid UTF-8.');
+        }
+
+        // Step 3: Unicode NFKC normalization (RFC 3454 §7).
+        $input = self::normalize($input);
 
         // Step 4: Check for prohibited output characters (RFC 4013 §2.3).
         self::checkProhibited($input);
@@ -171,10 +178,6 @@ final class SaslPrep
      */
     private static function checkProhibited(string $input): void
     {
-        if (!mb_check_encoding($input, 'UTF-8')) {
-            throw new SaslException('The string is not valid UTF-8.');
-        }
-
         if (preg_match(self::PROHIBITED_PATTERN, $input, $matches) !== 1) {
             return;
         }
@@ -184,5 +187,22 @@ final class SaslPrep
                 throw new SaslException($message);
             }
         }
+    }
+
+    /**
+     * @throws SaslException
+     */
+    private static function normalize(string $input): string
+    {
+        $normalized = Normalizer::normalize(
+            $input,
+            Normalizer::FORM_KC,
+        );
+
+        if (!is_string($normalized)) {
+            throw new SaslException('The string could not be normalized.');
+        }
+
+        return $normalized;
     }
 }
