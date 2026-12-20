@@ -17,6 +17,7 @@ use FreeDSx\Sasl\Encoder\ScramEncoder;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Factory\NonceTrait;
 use FreeDSx\Sasl\Mechanism\HashAlgorithm;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
 use FreeDSx\Sasl\Message;
 use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
 use FreeDSx\Sasl\Options\ScramOptions;
@@ -62,12 +63,6 @@ final readonly class ScramChallenge implements ChallengeInterface
         'sha512' => 4096,
         'sha3-512' => 4096,
     ];
-
-    /**
-     * Maximum PBKDF2 iteration count accepted from a server (or configured for a server). Values
-     * above 1,000,000 are unlikely to reflect a legitimate security policy and risk client-side DoS.
-     */
-    private const MAX_ITERATIONS = 1000000;
 
     /**
      * Default PBKDF2 iteration count used when the server generates a challenge, keyed by
@@ -175,6 +170,10 @@ final readonly class ScramChallenge implements ChallengeInterface
         ?string $rawReceived,
         ScramOptions $options,
     ): ?string {
+        if ($options->getCredential() !== null) {
+            throw new SaslException('A stored SCRAM credential can only be used by a server.');
+        }
+
         # Step 1: No message yet — generate client-first-message.
         if ($received === null) {
             return $this->generateClientFirst($options);
@@ -343,17 +342,15 @@ final readonly class ScramChallenge implements ChallengeInterface
         $snonce = $options->getNonce() ?? $this->generateNonce(self::NONCE_SIZE);
         $fullNonce = $cnonce . $snonce;
 
-        $salt = $options->getSalt() ?? random_bytes(16);
-        $iterations = $options->getIterations() ?? self::DEFAULT_ITERATIONS[$this->hashAlgorithm->value];
-        if ($iterations < 1) {
-            throw new SaslException('The iteration count must be greater than zero.');
-        }
-        if ($iterations > self::MAX_ITERATIONS) {
-            throw new SaslException(sprintf(
-                'The iteration count of %d exceeds the maximum allowed of %d.',
-                $iterations,
-                self::MAX_ITERATIONS,
-            ));
+        $credential = $this->storedCredential($options);
+        $salt = $credential?->getSalt() ?? $options->getSalt() ?? random_bytes(16);
+        $iterations = ScramCredential::checkedIterations(
+            $credential?->getIterations()
+            ?? $options->getIterations()
+            ?? self::DEFAULT_ITERATIONS[$this->hashAlgorithm->value],
+        );
+        if ($salt === '') {
+            throw new SaslException('The SCRAM salt must not be empty.');
         }
 
         $gs2Header = $clientFirst->getStringOrFail(
@@ -411,37 +408,113 @@ final readonly class ScramChallenge implements ChallengeInterface
             return $bindingError;
         }
 
-        $password = $options->getPassword();
+        $credential = $this->verifyingCredential($options);
 
-        if ($password === null) {
+        if ($credential === null) {
             return self::INVALID_PROOF;
         }
-
-        $salt = $this->context->getString(self::CTX_SALT);
-        $iterations = $this->context->getInt(self::CTX_ITERATIONS) ?? 1;
 
         # RFC 5802: client-final-without-proof = c=...,r=...[,extensions] — fixed order, safely rebuildable.
         $clientFinalWithoutProof = 'c=' . $clientFinal->getString('c') . ',r=' . $clientNonce;
         $authMessage = $this->context->getString(self::CTX_CLIENT_FIRST_BARE)
             . ',' . $this->context->getString(self::CTX_SERVER_FIRST)
             . ',' . $clientFinalWithoutProof;
+        $clientProof = base64_decode(
+            $clientFinal->getString('p'),
+            true,
+        );
 
-        try {
-            $saltedPassword = $this->deriveSaltedPassword($password, $salt, $iterations);
-        } catch (SaslException) {
+        if ($clientProof === false || !$credential->isValidProof($clientProof, $authMessage)) {
             return self::INVALID_PROOF;
         }
-
-        if (!$this->isValidClientProof($clientFinal, $saltedPassword, $authMessage)) {
-            return self::INVALID_PROOF;
-        }
-
-        $serverKey = $this->hmac($saltedPassword, self::HMAC_SERVER_KEY);
-        $serverSignature = $this->hmac($serverKey, $authMessage);
 
         $this->context->setIsAuthenticated(true);
 
-        return 'v=' . base64_encode($serverSignature);
+        return 'v=' . base64_encode($credential->serverSignature($authMessage));
+    }
+
+    /**
+     * The stored credential the server was given, refused when combined with the values it replaces.
+     *
+     * @throws SaslException
+     */
+    private function storedCredential(ScramOptions $options): ?ScramCredential
+    {
+        $credential = $options->getCredential();
+
+        if ($credential === null) {
+            return null;
+        }
+        if ($this->setsCredentialInputs($options)) {
+            throw new SaslException('A stored SCRAM credential replaces the password, salt and iteration count.');
+        }
+        if ($credential->getAlgorithm() !== $this->hashAlgorithm) {
+            throw new SaslException('The stored SCRAM credential does not use the hash algorithm of the mechanism.');
+        }
+
+        return $credential;
+    }
+
+    /**
+     * Whether the options set any value a stored credential replaces.
+     */
+    private function setsCredentialInputs(ScramOptions $options): bool
+    {
+        return $options->getPassword() !== null
+            || $options->getSalt() !== null
+            || $options->getIterations() !== null;
+    }
+
+    /**
+     * The credential the client proof is checked against: the stored one, or one derived from the password.
+     *
+     * @throws SaslException when the stored credential is not the one the server-first message was built from.
+     */
+    private function verifyingCredential(ScramOptions $options): ?ScramCredential
+    {
+        $salt = $this->context->getString(self::CTX_SALT);
+        $iterations = $this->context->getInt(self::CTX_ITERATIONS) ?? 1;
+        $credential = $this->storedCredential($options);
+
+        if ($credential !== null) {
+            return $this->sentCredential(
+                $credential,
+                $salt,
+                $iterations,
+            );
+        }
+
+        $password = $options->getPassword();
+
+        if ($password === null) {
+            return null;
+        }
+
+        try {
+            return ScramCredential::derive(
+                $this->hashAlgorithm,
+                $password,
+                $salt,
+                $iterations,
+            );
+        } catch (SaslException) {
+            return null;
+        }
+    }
+
+    /**
+     * @throws SaslException when the credential is not the one the server-first message was built from.
+     */
+    private function sentCredential(
+        ScramCredential $credential,
+        string $salt,
+        int $iterations,
+    ): ScramCredential {
+        if ($credential->getSalt() === $salt && $credential->getIterations() === $iterations) {
+            return $credential;
+        }
+
+        throw new SaslException('The stored SCRAM credential does not match the salt and iterations sent.');
     }
 
     /**
@@ -566,11 +639,11 @@ final readonly class ScramChallenge implements ChallengeInterface
                 $this->hashAlgorithm->value,
             ));
         }
-        if ($iterations > self::MAX_ITERATIONS) {
+        if ($iterations > ScramCredential::MAX_ITERATIONS) {
             throw new SaslException(sprintf(
                 'The server iteration count of %d exceeds the maximum allowed of %d.',
                 $iterations,
-                self::MAX_ITERATIONS,
+                ScramCredential::MAX_ITERATIONS,
             ));
         }
 
@@ -596,29 +669,6 @@ final readonly class ScramChallenge implements ChallengeInterface
             $salt,
             $iterations,
         );
-    }
-
-    /**
-     * Decodes and verifies the client proof from the client-final-message.
-     *
-     * Returns true only when the base64 decoding succeeds and the proof matches.
-     */
-    private function isValidClientProof(
-        Message $clientFinal,
-        string $saltedPassword,
-        string $authMessage,
-    ): bool {
-        $expectedProof = $this->makeClientProof(
-            $saltedPassword,
-            $authMessage,
-        );
-        $receivedProof = base64_decode(
-            $clientFinal->getString('p'),
-            true,
-        );
-
-        return $receivedProof !== false
-            && hash_equals($expectedProof, $receivedProof);
     }
 
     /**

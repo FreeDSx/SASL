@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Sasl\Challenge;
 use FreeDSx\Sasl\Challenge\ScramChallenge;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\HashAlgorithm;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
 use FreeDSx\Sasl\Options\ScramOptions;
 use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\TestCase;
@@ -51,6 +52,20 @@ final class ScramChallengeTest extends TestCase
     private const CLIENT_FINAL = 'c=biws,r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,p=v0X8v3Bz2T0CJGbJQyF0X+HI4Ts=';
 
     private const SERVER_FINAL = 'v=rmF9pqV8S7suAoZWja4dJRkFsKQ=';
+
+    private const SHA256_SNONCE = '%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0';
+
+    private const SHA256_SALT_B64 = 'W22ZaJ0SNY7soEsUEjb6gQ==';
+
+    private const SHA256_CLIENT_FIRST = 'n,,n=user,r=rOprNGfwEbeRWgbNEkqO';
+
+    private const SHA256_SERVER_FIRST = 'r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,'
+        . 's=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096';
+
+    private const SHA256_CLIENT_FINAL = 'c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,'
+        . 'p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=';
+
+    private const SHA256_SERVER_FINAL = 'v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=';
 
     private ScramChallenge $challenge;
 
@@ -265,6 +280,198 @@ final class ScramChallengeTest extends TestCase
         self::assertSame('e=invalid-proof', $context->getResponse());
         self::assertTrue($context->isComplete());
         self::assertFalse($context->isAuthenticated());
+    }
+
+    public function testServerWithAStoredCredentialSendsItsSaltAndIterations(): void
+    {
+        $context = $this->sha256Server()->challenge(
+            self::SHA256_CLIENT_FIRST,
+            $this->storedCredentialOptions(),
+        );
+
+        self::assertSame(
+            self::SHA256_SERVER_FIRST,
+            $context->getResponse(),
+        );
+    }
+
+    public function testServerWithAStoredCredentialAuthenticatesTheRfcVector(): void
+    {
+        $server = $this->serverAtServerFirstWithAStoredCredential();
+        $context = $server->challenge(
+            self::SHA256_CLIENT_FINAL,
+            (new ScramOptions())->setCredential($this->storedCredential()),
+        );
+
+        self::assertSame(
+            self::SHA256_SERVER_FINAL,
+            $context->getResponse(),
+        );
+        self::assertTrue($context->isAuthenticated());
+    }
+
+    public function testServerWithAStoredCredentialRefusesATamperedProof(): void
+    {
+        $server = $this->serverAtServerFirstWithAStoredCredential();
+        $tampered = str_replace(
+            'p=dHzb',
+            'p=dHzc',
+            self::SHA256_CLIENT_FINAL,
+        );
+        $context = $server->challenge(
+            $tampered,
+            (new ScramOptions())->setCredential($this->storedCredential()),
+        );
+
+        self::assertSame(
+            'e=invalid-proof',
+            $context->getResponse(),
+        );
+        self::assertFalse($context->isAuthenticated());
+    }
+
+    public function testServerRefusesAStoredCredentialCombinedWithAPassword(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $this->sha256Server()->challenge(
+            self::SHA256_CLIENT_FIRST,
+            $this->storedCredentialOptions()->setPassword('pencil'),
+        );
+    }
+
+    public function testServerRefusesAStoredCredentialCombinedWithASalt(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $this->sha256Server()->challenge(
+            self::SHA256_CLIENT_FIRST,
+            $this->storedCredentialOptions()->setSalt('salt'),
+        );
+    }
+
+    public function testServerRefusesAStoredCredentialCombinedWithIterations(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $this->sha256Server()->challenge(
+            self::SHA256_CLIENT_FIRST,
+            $this->storedCredentialOptions()->setIterations(self::ITERATIONS),
+        );
+    }
+
+    public function testServerAnswersAnotherPasswordsCredentialAsAnInvalidProof(): void
+    {
+        $server = $this->sha256Server();
+        $fake = ScramCredential::derive(
+            HashAlgorithm::SHA256,
+            'not the password',
+            (string) base64_decode(self::SHA256_SALT_B64),
+            self::ITERATIONS,
+        );
+        $server->challenge(
+            self::SHA256_CLIENT_FIRST,
+            (new ScramOptions())
+                ->setNonce(self::SHA256_SNONCE)
+                ->setCredential($fake),
+        );
+        $context = $server->challenge(
+            self::SHA256_CLIENT_FINAL,
+            (new ScramOptions())->setCredential($fake),
+        );
+
+        self::assertSame(
+            'e=invalid-proof',
+            $context->getResponse(),
+        );
+        self::assertFalse($context->isAuthenticated());
+    }
+
+    public function testServerAnswersAMissingCredentialAtServerFinalAsAnInvalidProof(): void
+    {
+        $context = $this->serverAtServerFirstWithAStoredCredential()->challenge(self::SHA256_CLIENT_FINAL);
+
+        self::assertSame(
+            'e=invalid-proof',
+            $context->getResponse(),
+        );
+    }
+
+    public function testServerWithAStoredCredentialAnswersAMalformedProofAsAnInvalidProof(): void
+    {
+        $malformed = (string) preg_replace(
+            '/,p=[^,]+$/',
+            ',p=not!!valid',
+            self::SHA256_CLIENT_FINAL,
+        );
+        $context = $this->serverAtServerFirstWithAStoredCredential()->challenge(
+            $malformed,
+            (new ScramOptions())->setCredential($this->storedCredential()),
+        );
+
+        self::assertSame(
+            'e=invalid-proof',
+            $context->getResponse(),
+        );
+    }
+
+    public function testServerRefusesAnEmptySalt(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $this->sha256Server()->challenge(
+            self::SHA256_CLIENT_FIRST,
+            (new ScramOptions())->setSalt(''),
+        );
+    }
+
+    public function testServerRefusesAStoredCredentialOfAnotherHash(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $sha1Server = new ScramChallenge(
+            true,
+            HashAlgorithm::SHA1,
+        );
+
+        $sha1Server->challenge(
+            self::CLIENT_FIRST,
+            $this->storedCredentialOptions(),
+        );
+    }
+
+    public function testServerRefusesAStoredCredentialThatDiffersFromTheOneItSent(): void
+    {
+        $server = $this->serverAtServerFirstWithAStoredCredential();
+
+        $this->expectException(SaslException::class);
+
+        $server->challenge(
+            self::SHA256_CLIENT_FINAL,
+            (new ScramOptions())->setCredential(ScramCredential::derive(
+                HashAlgorithm::SHA256,
+                'pencil',
+                'another salt',
+                4096,
+            )),
+        );
+    }
+
+    public function testClientRefusesAStoredCredential(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $client = new ScramChallenge(
+            false,
+            HashAlgorithm::SHA256,
+        );
+
+        $client->challenge(
+            null,
+            (new ScramOptions())
+                ->setUsername(self::USERNAME)
+                ->setCredential($this->storedCredential()),
+        );
     }
 
     public function testClientThrowsExceptionWhenServerIterationCountIsBelowMinimum(): void
@@ -749,5 +956,41 @@ final class ScramChallengeTest extends TestCase
         );
 
         return $withoutProof . ',p=' . base64_encode($clientKey ^ $clientSignature);
+    }
+
+    private function storedCredential(): ScramCredential
+    {
+        return ScramCredential::derive(
+            HashAlgorithm::SHA256,
+            self::PASSWORD,
+            (string) base64_decode(self::SHA256_SALT_B64),
+            self::ITERATIONS,
+        );
+    }
+
+    private function storedCredentialOptions(): ScramOptions
+    {
+        return (new ScramOptions())
+            ->setNonce(self::SHA256_SNONCE)
+            ->setCredential($this->storedCredential());
+    }
+
+    private function sha256Server(): ScramChallenge
+    {
+        return new ScramChallenge(
+            true,
+            HashAlgorithm::SHA256,
+        );
+    }
+
+    private function serverAtServerFirstWithAStoredCredential(): ScramChallenge
+    {
+        $server = $this->sha256Server();
+        $server->challenge(
+            self::SHA256_CLIENT_FIRST,
+            $this->storedCredentialOptions(),
+        );
+
+        return $server;
     }
 }

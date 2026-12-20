@@ -11,6 +11,8 @@ CHANGELOG
 * Replace DIGEST-MD5 cipher string keys with the `DigestMD5Cipher` enum.
 * Replace all `array $options` parameters with typed options DTOs (see UPGRADE-1.0.md).
 * Validate SCRAM channel binding and accept an authzid on the server.
+* Let a SCRAM server verify against a stored credential.
+* Apply NFKC normalization in SASLprep.
 
 0.2.1 (2026-03-22)
 ------------------
