@@ -282,6 +282,57 @@ final class ScramChallengeTest extends TestCase
         self::assertFalse($context->isAuthenticated());
     }
 
+    public function testServerRefusesASecondClientFirstMessage(): void
+    {
+        $server = new ScramChallenge(true, HashAlgorithm::SHA1);
+        $server->challenge(
+            self::CLIENT_FIRST,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
+
+        $this->expectException(SaslException::class);
+
+        $server->challenge(
+            'n,,n=other,r=' . self::CNONCE,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
+    }
+
+    public function testServerRefusesAClientFinalMessageBeforeTheClientFirstMessage(): void
+    {
+        $server = new ScramChallenge(true, HashAlgorithm::SHA1);
+
+        $this->expectException(SaslException::class);
+
+        $server->challenge(
+            self::CLIENT_FINAL,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
+    }
+
+    public function testServerRefusesAMessageAfterTheExchangeCompleted(): void
+    {
+        $server = new ScramChallenge(true, HashAlgorithm::SHA1);
+        $server->challenge(
+            self::CLIENT_FIRST,
+            (new ScramOptions())
+                ->setNonce(self::SNONCE)
+                ->setSalt((string) base64_decode(self::SALT_B64))
+                ->setIterations(self::ITERATIONS),
+        );
+        $server->challenge(
+            self::CLIENT_FINAL,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
+
+        $this->expectException(SaslException::class);
+
+        $server->challenge(
+            self::CLIENT_FINAL,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
+    }
+
     public function testServerWithAStoredCredentialSendsItsSaltAndIterations(): void
     {
         $context = $this->sha256Server()->challenge(

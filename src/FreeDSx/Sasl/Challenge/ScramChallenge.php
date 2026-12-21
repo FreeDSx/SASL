@@ -208,16 +208,32 @@ final readonly class ScramChallenge implements ChallengeInterface
         }
 
         # Step 1: Client-first-message received (contains 'n' and 'r', no proof yet).
-        if ($received->has('n') && $received->has('r') && !$received->has('p')) {
+        if ($this->isExpectedClientFirst($received)) {
             return $this->generateServerFirst($received, (string) $rawReceived, $options);
         }
 
         # Step 2: Client-final-message received (contains channel binding 'c' and proof 'p').
-        if ($received->has('c') && $received->has('p')) {
+        if ($this->isExpectedClientFinal($received)) {
             return $this->generateServerFinal($received, $options);
         }
 
         throw new SaslException('Unexpected SCRAM message received on the server.');
+    }
+
+    private function isExpectedClientFirst(Message $received): bool
+    {
+        return !$this->context->has(self::CTX_SERVER_FIRST)
+            && $received->has('n')
+            && $received->has('r')
+            && !$received->has('p');
+    }
+
+    private function isExpectedClientFinal(Message $received): bool
+    {
+        return $this->context->has(self::CTX_SERVER_FIRST)
+            && !$this->context->isComplete()
+            && $received->has('c')
+            && $received->has('p');
     }
 
     /**
