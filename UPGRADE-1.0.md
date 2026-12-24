@@ -72,7 +72,7 @@ $sasl->select($choices, (new SelectOptions())->setUsePrivacy(true));
 The mechanism that gets selected has also changed:
 
 * SCRAM is preferred over DIGEST-MD5 and CRAM-MD5, with the strongest hash first.
-* The `-PLUS` mechanisms are left out unless you use `setUseChannelBinding(true)`.
+* The `-PLUS` mechanisms are left out unless you use `setUseChannelBinding(true)`. If that would leave only PLAIN or ANONYMOUS, a `SaslException` is thrown.
 * EXTERNAL is left out unless you use `setUseExternal(true)`.
 
 To keep using a specific mechanism, get it by name with `Sasl::get()`.
@@ -201,4 +201,4 @@ DIGEST-MD5 is also deprecated, as RFC 6331 moved it to Historic. Use a SCRAM mec
 
 ## SASLprep changes for SCRAM
 
-Usernames and passwords are now NFKC normalized, so some non-ASCII values produce a different proof than in 0.x. Values with any character RFC 4013 prohibits, or that break its rules for right-to-left text, are refused.
+Usernames and passwords are now NFKC normalized, so some non-ASCII values produce a different proof than in 0.x. Values with any character RFC 4013 prohibits, or that break its rules for right-to-left text, are refused. Checking non-ASCII values requires PCRE2 10.40 or newer, and they are all refused on an older version.

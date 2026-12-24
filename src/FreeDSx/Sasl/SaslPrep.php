@@ -15,6 +15,7 @@ namespace FreeDSx\Sasl;
 
 use FreeDSx\Sasl\Exception\SaslException;
 use Normalizer;
+use SensitiveParameter;
 
 use function is_string;
 
@@ -141,12 +142,15 @@ final class SaslPrep
 
     private const ERR_BIDIRECTIONAL = 'String mixes right-to-left characters with others in a prohibited way.';
 
+    private const ERR_BIDIRECTIONAL_UNCHECKED = 'String could not be checked for right-to-left characters. '
+        . 'Non-ASCII strings require PCRE2 10.40 or newer, and PHP is using %s.';
+
     /**
      * Prepares a string according to the SASLprep profile (RFC 4013).
      *
      * @throws SaslException if the string is not valid UTF-8, contains a prohibited character, or fails the bidi check.
      */
-    public static function prepare(string $input): string
+    public static function prepare(#[SensitiveParameter] string $input): string
     {
         // Checked before anything is removed, as removing bytes could turn invalid UTF-8 into valid UTF-8.
         if (preg_match('//u', $input) !== 1) {
@@ -184,14 +188,26 @@ final class SaslPrep
      *
      * @throws SaslException
      */
-    private static function checkBidirectional(string $input): void
+    private static function checkBidirectional(#[SensitiveParameter] string $input): void
     {
         // ASCII always passes, and skipping it avoids needing PCRE2 10.40 for the properties in the pattern.
         if (preg_match('/[^\x00-\x7F]/', $input) !== 1) {
             return;
         }
 
-        if (preg_match(self::BIDIRECTIONAL_PATTERN, $input) !== 1) {
+        // The warning an older PCRE2 raises for the pattern is silenced, as the exception explains it instead.
+        $result = @preg_match(
+            self::BIDIRECTIONAL_PATTERN,
+            $input,
+        );
+
+        if ($result === false) {
+            throw new SaslException(sprintf(
+                self::ERR_BIDIRECTIONAL_UNCHECKED,
+                PCRE_VERSION,
+            ));
+        }
+        if ($result !== 1) {
             throw new SaslException(self::ERR_BIDIRECTIONAL);
         }
     }
@@ -201,7 +217,7 @@ final class SaslPrep
      *
      * @throws SaslException
      */
-    private static function checkProhibited(string $input): void
+    private static function checkProhibited(#[SensitiveParameter] string $input): void
     {
         if (preg_match(self::PROHIBITED_PATTERN, $input, $matches) !== 1) {
             return;
@@ -217,7 +233,7 @@ final class SaslPrep
     /**
      * @throws SaslException
      */
-    private static function normalize(string $input): string
+    private static function normalize(#[SensitiveParameter] string $input): string
     {
         $normalized = Normalizer::normalize(
             $input,

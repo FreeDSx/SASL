@@ -23,6 +23,7 @@ use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
 use FreeDSx\Sasl\Options\ScramOptions;
 use FreeDSx\Sasl\SaslContext;
 use FreeDSx\Sasl\SaslPrep;
+use SensitiveParameter;
 
 /**
  * The SCRAM challenge / response class (RFC 5802).
@@ -658,9 +659,9 @@ final readonly class ScramChallenge implements ChallengeInterface
         Message $clientFinal,
         ScramOptions $options,
     ): ?string {
-        $cbindData = $options->getCbindData();
+        $cbindData = $options->getCbindData() ?? '';
 
-        if (!$this->isChannelBinding || $cbindData === null) {
+        if (!$this->isChannelBinding || $cbindData === '') {
             return self::BINDING_NOT_SUPPORTED;
         }
 
@@ -762,6 +763,7 @@ final readonly class ScramChallenge implements ChallengeInterface
      * @throws SaslException if SASLprep rejects the password.
      */
     private function deriveSaltedPassword(
+        #[SensitiveParameter]
         string $password,
         string $salt,
         int $iterations,
@@ -779,6 +781,7 @@ final readonly class ScramChallenge implements ChallengeInterface
      *   SaltedPassword := Hi(Normalize(password), salt, i)
      */
     private function pbkdf2(
+        #[SensitiveParameter]
         string $password,
         string $salt,
         int $iterations,
@@ -797,6 +800,7 @@ final readonly class ScramChallenge implements ChallengeInterface
      * Computes an HMAC with the configured hash algorithm, returning raw bytes.
      */
     private function hmac(
+        #[SensitiveParameter]
         string $key,
         string $data,
     ): string {
@@ -811,7 +815,7 @@ final readonly class ScramChallenge implements ChallengeInterface
     /**
      * Computes a hash with the configured hash algorithm, returning raw bytes.
      */
-    private function hash(string $data): string
+    private function hash(#[SensitiveParameter] string $data): string
     {
         return hash(
             $this->hashAlgorithm->value,
@@ -821,6 +825,7 @@ final readonly class ScramChallenge implements ChallengeInterface
     }
 
     private function makeClientProof(
+        #[SensitiveParameter]
         string $saltedPassword,
         string $authMessage,
     ): string {

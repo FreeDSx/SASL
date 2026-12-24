@@ -50,6 +50,14 @@ final readonly class MechanismSelector
     ];
 
     /**
+     * The mechanisms that send the password as is, or that do not authenticate at all.
+     */
+    private const UNPROTECTED = [
+        MechanismName::PLAIN,
+        MechanismName::ANONYMOUS,
+    ];
+
+    /**
      * @param MechanismInterface[] $mechanisms
      */
     public function __construct(private readonly array $mechanisms)
@@ -66,23 +74,64 @@ final readonly class MechanismSelector
         ?SelectOptions $options = null,
     ): MechanismInterface {
         $options ??= new SelectOptions();
-        $available = array_filter(
-            $this->filterFromChoices($choices),
+        $offered = $this->filterFromChoices($choices);
+        $usable = array_filter(
+            $offered,
             fn (MechanismInterface $mech): bool => $this->isUsable(
                 $mech,
                 $options,
             ),
         );
+        $selected = $this->mostPreferred($usable) ?? $this->throwNoneFound($choices);
 
+        if ($this->isWeakFallback($selected, $offered, $options)) {
+            throw new SaslException(sprintf(
+                'Refusing to fall back to %s, as SCRAM is offered with channel binding. '
+                . 'Select with channel binding enabled, or get the mechanism by name.',
+                $selected->getName()->value,
+            ));
+        }
+
+        return $selected;
+    }
+
+    /**
+     * @param MechanismInterface[] $mechanisms
+     */
+    private function mostPreferred(array $mechanisms): ?MechanismInterface
+    {
         foreach (self::PREFERENCE as $name) {
-            foreach ($available as $mech) {
+            foreach ($mechanisms as $mech) {
                 if ($mech->getName() === $name) {
                     return $mech;
                 }
             }
         }
 
-        $this->throwNoneFound($choices);
+        return null;
+    }
+
+    /**
+     * Whether SCRAM was only left out for lack of channel binding, leaving a mechanism that does not protect the login.
+     *
+     * @param MechanismInterface[] $offered
+     */
+    private function isWeakFallback(
+        MechanismInterface $selected,
+        array $offered,
+        SelectOptions $options,
+    ): bool {
+        if ($options->isUseChannelBinding() || !in_array($selected->getName(), self::UNPROTECTED, true)) {
+            return false;
+        }
+
+        foreach ($offered as $mech) {
+            if ($mech->getName()->isChannelBinding()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

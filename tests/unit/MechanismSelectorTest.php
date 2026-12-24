@@ -145,6 +145,29 @@ final class MechanismSelectorTest extends TestCase
     }
 
     /**
+     * @param MechanismName[] $offered
+     */
+    #[DataProvider('weakFallbackCases')]
+    public function testSelectRefusesAnUnprotectedMechanismWhenScramIsOnlyOfferedWithChannelBinding(array $offered): void
+    {
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('channel binding enabled');
+
+        (new Sasl())->select($offered);
+    }
+
+    /**
+     * @return array<string, array{MechanismName[]}>
+     */
+    public static function weakFallbackCases(): array
+    {
+        return [
+            'PLAIN' => [[MechanismName::PLAIN, MechanismName::SCRAM_SHA256_PLUS]],
+            'ANONYMOUS' => [[MechanismName::SCRAM_SHA256_PLUS, MechanismName::ANONYMOUS]],
+        ];
+    }
+
+    /**
      * @return array<string, array{MechanismName[], SelectOptions, MechanismName}>
      */
     public static function preferenceCases(): array
@@ -174,6 +197,21 @@ final class MechanismSelectorTest extends TestCase
                 [MechanismName::SCRAM_SHA512, MechanismName::SCRAM_SHA1_PLUS],
                 (new SelectOptions())->setUseChannelBinding(true),
                 MechanismName::SCRAM_SHA1_PLUS,
+            ],
+            'channel binding over PLAIN with binding data' => [
+                [MechanismName::PLAIN, MechanismName::SCRAM_SHA256_PLUS],
+                (new SelectOptions())->setUseChannelBinding(true),
+                MechanismName::SCRAM_SHA256_PLUS,
+            ],
+            'CRAM-MD5 when SCRAM needs channel binding' => [
+                [MechanismName::CRAM_MD5, MechanismName::PLAIN, MechanismName::SCRAM_SHA256_PLUS],
+                new SelectOptions(),
+                MechanismName::CRAM_MD5,
+            ],
+            'PLAIN when EXTERNAL was not asked for' => [
+                [MechanismName::EXTERNAL, MechanismName::PLAIN],
+                new SelectOptions(),
+                MechanismName::PLAIN,
             ],
             'EXTERNAL when asked for' => [
                 [MechanismName::SCRAM_SHA512, MechanismName::EXTERNAL],

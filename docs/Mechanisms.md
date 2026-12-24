@@ -37,6 +37,8 @@ The strongest SCRAM hash is preferred, followed by DIGEST-MD5, CRAM-MD5, PLAIN a
 | `setUseIntegrity(bool)`      | Only consider mechanisms with an integrity layer                                         |
 | `setUsePrivacy(bool)`        | Only consider mechanisms with a privacy layer                                            |
 
+An exception is thrown if only PLAIN or ANONYMOUS is left because SCRAM is offered with channel binding alone. Use `setUseChannelBinding(true)`, or get the mechanism by name.
+
 Each mechanism exposes a challenge object for the client or the server:
 
 ```php
@@ -269,6 +271,8 @@ Modern salted challenge-response mechanisms using PBKDF2 key derivation and HMAC
 | `SCRAM-SHA3-512-PLUS` | SHA3-512       | Yes             |
 
 **Security:** Authenticates without transmitting the password. Resistant to replay and server-impersonation attacks. Use `-PLUS` variants with TLS channel binding for the strongest guarantee.
+
+**Requirements:** Non-ASCII usernames and passwords need PHP to use PCRE2 10.40 or newer, which `php -i` shows as the PCRE library version. They are refused on an older version.
 
 ### Client options (`ScramOptions`)
 

@@ -126,6 +126,31 @@ final class ScramExchangeTest extends TestCase
         );
     }
 
+    public function testAServerWithEmptyBindingDataRefusesABindingClient(): void
+    {
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('channel-binding-not-supported');
+
+        $this->exchange(
+            MechanismName::SCRAM_SHA256_PLUS,
+            $this->bindingOptions()->setUsername('user')->setPassword('pencil'),
+            $this->bindingOptions()->setCbindData('')->setPassword('pencil'),
+        );
+    }
+
+    public function testAClientCannotReplaceItsAuthzidWithAnotherAttribute(): void
+    {
+        $server = $this->sasl->get(MechanismName::SCRAM_SHA256)->challenge(serverMode: true);
+
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('must be a single letter');
+
+        $server->challenge(
+            'n,a=user,n=user,r=clientnonce,authzid=admin',
+            (new ScramOptions())->setPassword('pencil'),
+        );
+    }
+
     /**
      * @return iterable<string, array{MechanismName}>
      */

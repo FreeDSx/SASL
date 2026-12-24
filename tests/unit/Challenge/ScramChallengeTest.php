@@ -305,6 +305,30 @@ final class ScramChallengeTest extends TestCase
         $this->challenge->challenge(self::SERVER_FIRST);
     }
 
+    public function testARefusedPasswordIsNotInTheStackTrace(): void
+    {
+        ini_set('zend.exception_ignore_args', '0');
+        $this->challenge->challenge(
+            null,
+            (new ScramOptions())->setUsername(self::USERNAME)->setCnonce(self::CNONCE),
+        );
+
+        try {
+            $this->challenge->challenge(
+                self::SERVER_FIRST,
+                (new ScramOptions())->setPassword("hunter2\x07"),
+            );
+            self::fail('The password must be refused.');
+        } catch (SaslException $e) {
+            self::assertStringNotContainsString(
+                'hunter2',
+                $e->getTraceAsString(),
+            );
+        } finally {
+            ini_restore('zend.exception_ignore_args');
+        }
+    }
+
     public function testClientEncodesSpecialCharactersInUsername(): void
     {
         $context = $this->challenge->challenge(
@@ -934,6 +958,24 @@ final class ScramChallengeTest extends TestCase
             new ScramOptions(),
         );
 
+        self::assertSame(
+            'e=channel-binding-not-supported',
+            $context->getResponse(),
+        );
+    }
+
+    public function testBindingServerWithEmptyDataRefusesABindingRequest(): void
+    {
+        $context = $this->serverFinalFor(
+            self::bindingServer(),
+            'p=tls-server-end-point,,',
+            $this->clientFinalFor('p=tls-server-end-point,,'),
+            (new ScramOptions())
+                ->setCbindType('tls-server-end-point')
+                ->setCbindData(''),
+        );
+
+        self::assertFalse($context->isAuthenticated());
         self::assertSame(
             'e=channel-binding-not-supported',
             $context->getResponse(),
