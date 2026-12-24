@@ -89,6 +89,11 @@ final readonly class ScramEncoder implements EncoderInterface
                 throw new SaslEncodingException('Received an unsupported mandatory SCRAM extension (m=).');
             }
 
+            # The username stays as it was received, since that form is what the proof covers.
+            if ($attr === 'n') {
+                $this->decodeSaslName($value);
+            }
+
             $message->set($attr, $value);
         }
 
@@ -96,9 +101,32 @@ final readonly class ScramEncoder implements EncoderInterface
     }
 
     /**
+     * Decodes a saslname, in which a comma is sent as "=2C" and an equals sign as "=3D" (RFC 5802 §5.1).
+     *
+     * @throws SaslEncodingException
+     */
+    private function decodeSaslName(string $value): string
+    {
+        if ($value === '') {
+            throw new SaslEncodingException('A SCRAM name must not be empty.');
+        }
+        if (preg_match('/=(?!2C|3D)/', $value) === 1) {
+            throw new SaslEncodingException('A SCRAM name contains an "=" that is not part of "=2C" or "=3D".');
+        }
+
+        return str_replace(
+            ['=2C', '=3D'],
+            [',', '='],
+            $value,
+        );
+    }
+
+    /**
      * Strips the GS2 header from a client-first-message, recording it (and any authzid) on the message.
      *
      * Returns the data with the header removed, or unchanged when no GS2 header is present.
+     *
+     * @throws SaslEncodingException
      */
     private function stripGs2Header(
         string $data,
@@ -121,7 +149,7 @@ final readonly class ScramEncoder implements EncoderInterface
             );
             $message->set(
                 SaslContext::AUTHZID,
-                $authzid,
+                $this->decodeSaslName($authzid),
             );
         }
 

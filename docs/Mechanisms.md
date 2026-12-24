@@ -28,6 +28,15 @@ $mechanism = $sasl->select([
 ]);
 ```
 
+The strongest SCRAM hash is preferred, followed by DIGEST-MD5, CRAM-MD5, PLAIN and ANONYMOUS. Some mechanisms are only considered when asked for with `SelectOptions`:
+
+| Setter                       | Description                                                                              |
+|------------------------------|------------------------------------------------------------------------------------------|
+| `setUseChannelBinding(bool)` | Prefer the `-PLUS` mechanisms, for when you have channel binding data                    |
+| `setUseExternal(bool)`       | Prefer EXTERNAL, for when a lower layer (e.g. a TLS client certificate) identifies you   |
+| `setUseIntegrity(bool)`      | Only consider mechanisms with an integrity layer                                         |
+| `setUsePrivacy(bool)`        | Only consider mechanisms with a privacy layer                                            |
+
 Each mechanism exposes a challenge object for the client or the server:
 
 ```php
@@ -113,10 +122,11 @@ Sends credentials as plaintext. Use only over TLS.
 
 **Client options** (`PlainOptions`):
 
-| Setter                | Default      | Description             |
-|-----------------------|--------------|-------------------------|
-| `setUsername(string)` | *(required)* | Authentication identity |
-| `setPassword(string)` | *(required)* | User password           |
+| Setter                | Default      | Description                                |
+|-----------------------|--------------|--------------------------------------------|
+| `setUsername(string)` | *(required)* | Authentication identity                    |
+| `setPassword(string)` | *(required)* | User password                              |
+| `setAuthzId(?string)` | `null`       | Optional authorization identity to request |
 
 **Server options** (`PlainOptions`):
 
@@ -186,10 +196,10 @@ $response = $challenge->challenge(
 
 ---
 
-## DIGEST-MD5
+## DIGEST-MD5 (deprecated)
 
 > [!WARNING]
-> DIGEST-MD5 is included for legacy interoperability only. RFC 2831 has been obsoleted (RFC 6331) and the mechanism relies on MD5. Prefer a SCRAM-SHA-* mechanism for new integrations.
+> DIGEST-MD5 is deprecated, use a SCRAM-SHA-* mechanism instead. It is included for legacy interoperability only, as RFC 6331 moved it to Historic and it relies on MD5.
 
 Multi-round MD5-based authentication with optional integrity and privacy security layers. Implements RFC 2831.
 
@@ -208,6 +218,8 @@ Multi-round MD5-based authentication with optional integrity and privacy securit
 | `setService(string)`    | `'ldap'`     | SASL service name                                 |
 | `setCnonce(string)`     | random       | Client nonce                                      |
 | `setCipher(string)`     | auto         | Cipher for privacy (e.g. `'rc4'`, `'3des'`)       |
+
+The client throws if the server's final `rspauth` value is wrong, as the server then does not know the password.
 
 **Server options** (`DigestMD5Options`):
 
@@ -266,24 +278,28 @@ Modern salted challenge-response mechanisms using PBKDF2 key derivation and HMAC
 |------------------------|-----------------|-------------------------------------------------|
 | `setUsername(string)`  | *(required)*    | Username (`=` and `,` are encoded per RFC 5802) |
 | `setCnonce(string)`    | 24 random bytes | Client nonce                                    |
-| `setCbindType(string)` | `'tls-unique'`  | Channel binding type (for `-PLUS` variants)     |
+| `setCbindType(string)` | *(none)*        | Channel binding type, required for `-PLUS`      |
 
 **Round 2 (client-final):**
 
-| Setter                 | Default      | Description                                     |
-|------------------------|--------------|-------------------------------------------------|
-| `setPassword(string)`  | *(required)* | User password                                   |
-| `setCbindData(string)` | `''`         | Raw channel binding data (for `-PLUS` variants) |
+| Setter                 | Default      | Description                                    |
+|------------------------|--------------|------------------------------------------------|
+| `setPassword(string)`  | *(required)* | User password                                  |
+| `setCbindData(string)` | *(none)*     | Raw channel binding data, required for `-PLUS` |
+
+Use `tls-exporter` with TLS 1.3 (RFC 9266), as `tls-unique` is not defined for it. Setting a binding type or data in the
+first round of a mechanism without `-PLUS` tells the server that you could have bound the channel. A server that can bind
+then refuses you, since something must have removed the `-PLUS` mechanisms from its list.
 
 ### Server options (`ScramOptions`)
 
 **Round 1 (server-first):**
 
-| Setter                | Default         | Description                          |
-|-----------------------|-----------------|--------------------------------------|
-| `setNonce(string)`    | 24 random bytes | Server portion of the combined nonce |
-| `setSalt(string)`     | 16 random bytes | PBKDF2 salt (raw binary)             |
-| `setIterations(int)`  | `4096`          | PBKDF2 iteration count               |
+| Setter                | Default                                             | Description                          |
+|-----------------------|-----------------------------------------------------|--------------------------------------|
+| `setNonce(string)`    | 24 random bytes                                     | Server portion of the combined nonce |
+| `setSalt(string)`     | 16 random bytes                                     | PBKDF2 salt (raw binary)             |
+| `setIterations(int)`  | `15000` for SHA-224 and SHA-256, `10000` for others | PBKDF2 iteration count               |
 
 **Round 2 (server-final):**
 

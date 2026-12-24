@@ -79,7 +79,10 @@ final class SaslTest extends TestCase
 
     public function testSelect(): void
     {
-        self::assertInstanceOf(DigestMD5Mechanism::class, $this->sasl->select());
+        self::assertSame(
+            MechanismName::SCRAM_SHA3_512,
+            $this->sasl->select()->getName(),
+        );
         self::assertInstanceOf(CramMD5Mechanism::class, $this->sasl->select([MechanismName::CRAM_MD5]));
     }
 }

@@ -128,7 +128,10 @@ final readonly class CramMD5Challenge implements ChallengeInterface
 
         $expectedDigest = ($options->getPasswordCallback())($username, $this->context->getString('challenge'));
 
-        $this->context->setIsAuthenticated($expectedDigest === $digest);
+        $this->context->setIsAuthenticated(hash_equals(
+            $expectedDigest,
+            $digest,
+        ));
         $this->context->setIsComplete(true);
     }
 

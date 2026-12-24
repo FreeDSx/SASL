@@ -66,7 +66,7 @@ final readonly class ScramChallenge implements ChallengeInterface
 
     /**
      * Default PBKDF2 iteration count used when the server generates a challenge, keyed by
-     * HashAlgorithm value. Based on RFC 8265 guidance (≥15,000 for SHA-256), scaled conservatively
+     * HashAlgorithm value. Based on RFC 7677 §4 guidance (≥15,000 for SHA-256), scaled conservatively
      * for stronger hash variants.
      */
     private const DEFAULT_ITERATIONS = [
@@ -180,18 +180,38 @@ final readonly class ScramChallenge implements ChallengeInterface
         }
 
         # Step 2: Server-first-message received (contains 's' and 'i') — generate client-final-message.
-        if ($received->has('s') && $received->has('i')) {
+        if ($this->isExpectedServerFirst($received)) {
             return $this->generateClientFinal($received, (string) $rawReceived, $options);
         }
 
         # Step 3: Server-final-message received (contains 'v' or 'e') — verify and complete.
-        if ($received->has('v') || $received->has('e')) {
+        if ($this->isExpectedServerFinal($received)) {
             $this->verifyServerFinal($received);
 
             return null;
         }
 
         throw new SaslException('Unexpected SCRAM message received on the client.');
+    }
+
+    private function isExpectedServerFirst(Message $received): bool
+    {
+        return !$this->context->has(self::CTX_SERVER_SIGNATURE)
+            && $received->has('s')
+            && $received->has('i');
+    }
+
+    /**
+     * Whether this is a server error, or a signature arriving once there is a client proof for it to answer.
+     */
+    private function isExpectedServerFinal(Message $received): bool
+    {
+        if ($this->context->isComplete()) {
+            return false;
+        }
+
+        return $received->has('e')
+            || ($received->has('v') && $this->context->has(self::CTX_SERVER_SIGNATURE));
     }
 
     /**
@@ -214,7 +234,11 @@ final readonly class ScramChallenge implements ChallengeInterface
 
         # Step 2: Client-final-message received (contains channel binding 'c' and proof 'p').
         if ($this->isExpectedClientFinal($received)) {
-            return $this->generateServerFinal($received, $options);
+            return $this->generateServerFinal(
+                $received,
+                (string) $rawReceived,
+                $options,
+            );
         }
 
         throw new SaslException('Unexpected SCRAM message received on the server.');
@@ -251,16 +275,13 @@ final readonly class ScramChallenge implements ChallengeInterface
             throw new SaslException('The client nonce must not be empty.');
         }
 
-        if ($this->isChannelBinding) {
-            $cbindType = $options->getCbindType() ?? 'tls-unique';
-            $this->validateCbindType($cbindType);
-            $gs2Header = self::CBIND_FLAG_BINDS . '=' . $cbindType . ',,';
-        } else {
-            $gs2Header = self::CBIND_FLAG_UNSUPPORTED . ',,';
-        }
+        $gs2Header = $this->clientBindingFlag($options) . ',,';
 
-        # RFC 5802 §2: apply SASLprep before encoding the username.
+        # RFC 5802 §5.1: apply SASLprep before encoding the username, and abort when nothing is left of it.
         $username = SaslPrep::prepare($username);
+        if ($username === '') {
+            throw new SaslException('The SCRAM username must not be empty.');
+        }
 
         # RFC 5802 section 5.1: '=' and ',' in the username must be encoded.
         $username = str_replace(['=', ','], ['=3D', '=2C'], $username);
@@ -272,6 +293,47 @@ final readonly class ScramChallenge implements ChallengeInterface
         $this->context->set(self::CTX_CLIENT_FIRST_BARE, $clientFirstBare);
 
         return $gs2Header . $clientFirstBare;
+    }
+
+    /**
+     * The GS2 flag telling the server whether the channel is bound, could have been, or cannot be (RFC 5802 §6).
+     *
+     * @throws SaslException
+     */
+    private function clientBindingFlag(ScramOptions $options): string
+    {
+        $cbindType = $options->getCbindType();
+
+        if (!$this->isChannelBinding) {
+            return $cbindType === null && $options->getCbindData() === null
+                ? self::CBIND_FLAG_UNSUPPORTED
+                : self::CBIND_FLAG_SERVER_UNSUPPORTED;
+        }
+        if ($cbindType === null) {
+            throw new SaslException('A channel binding type is required to bind the channel.');
+        }
+        $this->validateCbindType($cbindType);
+
+        return self::CBIND_FLAG_BINDS . '=' . $cbindType;
+    }
+
+    /**
+     * The channel data covered by the client proof, which only a mechanism that binds the channel carries.
+     *
+     * @throws SaslException
+     */
+    private function clientBindingData(ScramOptions $options): string
+    {
+        if (!$this->isChannelBinding) {
+            return '';
+        }
+
+        $cbindData = $options->getCbindData() ?? '';
+        if ($cbindData === '') {
+            throw new SaslException('Channel binding data is required to bind the channel.');
+        }
+
+        return $cbindData;
     }
 
     /**
@@ -298,8 +360,7 @@ final readonly class ScramChallenge implements ChallengeInterface
 
         # Channel binding value: base64(gs2-header + cbind-data).
         $gs2Header = $this->context->getString(self::CTX_GS2_HEADER);
-        $cbindData = $options->getCbindData() ?? '';
-        $channelBinding = base64_encode($gs2Header . $cbindData);
+        $channelBinding = base64_encode($gs2Header . $this->clientBindingData($options));
 
         $clientFinalWithoutProof = 'c=' . $channelBinding . ',r=' . $fullNonce;
 
@@ -405,9 +466,14 @@ final readonly class ScramChallenge implements ChallengeInterface
      */
     private function generateServerFinal(
         Message $clientFinal,
+        string $rawClientFinal,
         ScramOptions $options,
     ): string {
         $this->context->setIsComplete(true);
+        $clientFinalWithoutProof = $this->withoutProof(
+            $rawClientFinal,
+            $clientFinal->getString('p'),
+        );
 
         $fullNonce = $this->context->getString(self::CTX_NONCE);
         $clientNonce = $clientFinal->getString('r');
@@ -430,8 +496,6 @@ final readonly class ScramChallenge implements ChallengeInterface
             return self::INVALID_PROOF;
         }
 
-        # RFC 5802: client-final-without-proof = c=...,r=...[,extensions] — fixed order, safely rebuildable.
-        $clientFinalWithoutProof = 'c=' . $clientFinal->getString('c') . ',r=' . $clientNonce;
         $authMessage = $this->context->getString(self::CTX_CLIENT_FIRST_BARE)
             . ',' . $this->context->getString(self::CTX_SERVER_FIRST)
             . ',' . $clientFinalWithoutProof;
@@ -447,6 +511,28 @@ final readonly class ScramChallenge implements ChallengeInterface
         $this->context->setIsAuthenticated(true);
 
         return 'v=' . base64_encode($credential->serverSignature($authMessage));
+    }
+
+    /**
+     * The client-final-message as received up to its proof, so any extensions stay covered by the proof.
+     *
+     * @throws SaslException
+     */
+    private function withoutProof(
+        string $rawClientFinal,
+        string $proof,
+    ): string {
+        $proofAttr = ',p=' . $proof;
+
+        if (!str_ends_with($rawClientFinal, $proofAttr)) {
+            throw new SaslException('The proof must be the last attribute of the client-final-message.');
+        }
+
+        return substr(
+            $rawClientFinal,
+            0,
+            -strlen($proofAttr),
+        );
     }
 
     /**
