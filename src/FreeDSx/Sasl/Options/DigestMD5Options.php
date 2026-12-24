@@ -42,15 +42,14 @@ final class DigestMD5Options implements ChallengeOptionsInterface
 
     private ?string $nonce = null;
 
-    private ?string $cipher = null;
-
-    private ?string $maxbuf = null;
-
     public function isUseIntegrity(): bool
     {
         return $this->useIntegrity;
     }
 
+    /**
+     * An integrity layer is not supported, so the challenge throws when this is true.
+     */
     public function setUseIntegrity(bool $useIntegrity): self
     {
         $this->useIntegrity = $useIntegrity;
@@ -63,6 +62,9 @@ final class DigestMD5Options implements ChallengeOptionsInterface
         return $this->usePrivacy;
     }
 
+    /**
+     * A privacy layer is not supported, so the challenge throws when this is true.
+     */
     public function setUsePrivacy(bool $usePrivacy): self
     {
         $this->usePrivacy = $usePrivacy;
@@ -162,30 +164,6 @@ final class DigestMD5Options implements ChallengeOptionsInterface
     public function setNonce(string $nonce): self
     {
         $this->nonce = $nonce;
-
-        return $this;
-    }
-
-    public function getCipher(): ?string
-    {
-        return $this->cipher;
-    }
-
-    public function setCipher(string $cipher): self
-    {
-        $this->cipher = $cipher;
-
-        return $this;
-    }
-
-    public function getMaxbuf(): ?string
-    {
-        return $this->maxbuf;
-    }
-
-    public function setMaxbuf(string $maxbuf): self
-    {
-        $this->maxbuf = $maxbuf;
 
         return $this;
     }

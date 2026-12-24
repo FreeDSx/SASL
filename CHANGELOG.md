@@ -8,7 +8,6 @@ CHANGELOG
 * Replace mechanism-name string constants with the `MechanismName` backed enum (see UPGRADE-1.0.md).
 * Replace SCRAM hash-algorithm string constants with the `HashAlgorithm` enum.
 * Replace DIGEST-MD5 message-type integer constants with the `DigestMD5MessageType` enum.
-* Replace DIGEST-MD5 cipher string keys with the `DigestMD5Cipher` enum.
 * Replace all `array $options` parameters with typed options DTOs (see UPGRADE-1.0.md).
 * Validate SCRAM channel binding and accept an authzid on the server.
 * Let a SCRAM server verify against a stored credential.
@@ -16,7 +15,7 @@ CHANGELOG
 * Require a channel binding type and data for SCRAM `-PLUS` clients (see UPGRADE-1.0.md).
 * Apply NFKC normalization, prohibited characters, and bidirectional checks in SASLprep.
 * Prefer SCRAM in mechanism selection, with channel binding and EXTERNAL as opt-in (see UPGRADE-1.0.md).
-* Deprecate DIGEST-MD5 in favor of SCRAM, and refuse a wrong `rspauth` from the server (see UPGRADE-1.0.md).
+* Deprecate DIGEST-MD5 in favor of SCRAM, remove its security layers, and refuse a wrong `rspauth` from the server (see UPGRADE-1.0.md).
 
 0.2.1 (2026-03-22)
 ------------------

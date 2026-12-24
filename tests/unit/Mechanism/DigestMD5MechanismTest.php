@@ -14,10 +14,10 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Sasl\Mechanism;
 
 use FreeDSx\Sasl\Challenge\DigestMD5Challenge;
+use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\DigestMD5Mechanism;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Message;
-use FreeDSx\Sasl\Security\DigestMD5SecurityLayer;
 use PHPUnit\Framework\TestCase;
 
 final class DigestMD5MechanismTest extends TestCase
@@ -38,16 +38,18 @@ final class DigestMD5MechanismTest extends TestCase
     {
         $strength = $this->mech->securityStrength();
 
-        self::assertTrue($strength->supportsPrivacy());
-        self::assertTrue($strength->supportsIntegrity());
+        self::assertFalse($strength->supportsPrivacy());
+        self::assertFalse($strength->supportsIntegrity());
         self::assertTrue($strength->supportsAuth());
         self::assertFalse($strength->isPlainTextAuth());
-        self::assertSame(128, $strength->maxKeySize());
+        self::assertSame(0, $strength->maxKeySize());
     }
 
-    public function testSecurity(): void
+    public function testSecurityThrowsAnException(): void
     {
-        self::assertInstanceOf(DigestMD5SecurityLayer::class, $this->mech->securityLayer());
+        $this->expectException(SaslException::class);
+
+        $this->mech->securityLayer();
     }
 
     public function testChallenge(): void
@@ -63,29 +65,40 @@ final class DigestMD5MechanismTest extends TestCase
     public function testComputeResponse(): void
     {
         $challenge = new Message([
-            'nonce' => 'iIAIQH05uQvpZmm2XR+ih3dDV3zuTidxtMO3PsFGRSI=',
-            'realm' => 'huh-sys',
-            'qop' => ['auth', 'auth-int', 'auth-conf'],
-            'cipher' => ['rc4-40', 'rc4-56', 'rc4', 'des', '3des'],
-            'maxbuf' => '65536',
+            'nonce' => 'OA6MG9tEQGm2hh',
+            'realm' => 'elwood.innosoft.com',
+            'qop' => ['auth'],
             'charset' => 'utf-8',
             'algorithm' => 'md5-sess',
         ]);
         $response = new Message([
-            'username' => 'WillifoA',
-            'realm' => 'huh-sys',
-            'nonce' => 'iIAIQH05uQvpZmm2XR+ih3dDV3zuTidxtMO3PsFGRSI=',
-            'cnonce' => 'jSo4loL8WWrHo50BImsqjSRBKMAoXDDXrjNGCfY2v+Q=',
+            'username' => 'chris',
+            'realm' => 'elwood.innosoft.com',
+            'nonce' => 'OA6MG9tEQGm2hh',
+            'cnonce' => 'OA6MHXh6VqTrRk',
             'nc' => 1,
-            'qop' => 'auth-conf',
-            'cipher' => 'rc4',
-            'maxbuf' => '16777215',
-            'digest-uri' => 'ldap/huh-sys',
+            'qop' => 'auth',
+            'digest-uri' => 'imap/elwood.innosoft.com',
         ]);
 
         self::assertSame(
-            '16c0ee7bfa5fcc3b2d19b50f17ebb8f2',
-            DigestMD5Mechanism::computeResponse('Password1', $challenge, $response, false),
+            'd388dad90d4bbd760a152321f2143af7',
+            DigestMD5Mechanism::computeResponse(
+                'secret',
+                $challenge,
+                $response,
+            ),
+        );
+    }
+
+    public function testComputeResponseRefusesAQopWithASecurityLayer(): void
+    {
+        $this->expectException(SaslException::class);
+
+        DigestMD5Mechanism::computeResponse(
+            'secret',
+            new Message(['nonce' => 'foo']),
+            new Message(['qop' => 'auth-int']),
         );
     }
 

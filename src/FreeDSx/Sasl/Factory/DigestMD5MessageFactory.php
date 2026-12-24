@@ -15,7 +15,6 @@ namespace FreeDSx\Sasl\Factory;
 
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Message;
-use FreeDSx\Sasl\Security\DigestMD5Cipher;
 
 /**
  * The DIGEST-MD5 Message Factory.
@@ -27,15 +26,9 @@ final readonly class DigestMD5MessageFactory implements MessageFactoryInterface
     use NonceTrait;
 
     /**
-     * Maps the supported OpenSSL cipher names to the SASL cipher wire names.
+     * The only quality of protection supported, which is authentication without a security layer.
      */
-    private const OPENSSL_TO_SASL_CIPHERS = [
-        'rc4' => 'rc4',
-        'des-ede-cbc' => 'des',
-        'des-ede3-cbc' => '3des',
-        'rc4-40' => 'rc4-40',
-        'rc4-56' => 'rc4-56',
-    ];
+    private const QOP = 'auth';
 
     /**
      * Per the RFC:
@@ -75,13 +68,9 @@ final readonly class DigestMD5MessageFactory implements MessageFactoryInterface
         $nonceSize = is_int($options['nonce_size'] ?? null) ? $options['nonce_size'] : self::NONCE_SIZE;
         $challenge->set('algorithm', 'md5-sess');
         $challenge->set('nonce', $options['nonce'] ?? $this->generateNonce($nonceSize));
-        $challenge->set('qop', $this->generateAvailableQops($options));
+        $challenge->set('qop', [self::QOP]);
         $challenge->set('realm', $options['realm'] ?? $_SERVER['USERDOMAIN'] ?? gethostname());
-        $challenge->set('maxbuf', $options['maxbuf'] ?? '65536');
         $challenge->set('charset', 'utf-8');
-        if (in_array('auth-conf', (array) $challenge->get('qop'), true)) {
-            $challenge->set('cipher', $this->getAvailableCiphers($options));
-        }
 
         return $challenge;
     }
@@ -110,21 +99,18 @@ final readonly class DigestMD5MessageFactory implements MessageFactoryInterface
         array $options,
         Message $challenge,
     ): Message {
+        $this->validateQopIsOffered($challenge);
         $response = new Message();
-        $qop = is_string($options['qop'] ?? null) ? $options['qop'] : null;
 
         $response->set('algorithm', 'md5-sess');
         $response->set('nonce', $challenge->get('nonce'));
         $cnNonceSize = is_int($options['nonce_size'] ?? null) ? $options['nonce_size'] : self::NONCE_SIZE;
         $response->set('cnonce', $options['cnonce'] ?? $this->generateNonce($cnNonceSize));
         $response->set('nc', $options['nc'] ?? 1);
-        $response->set('qop', $this->selectQopFromChallenge($challenge, $qop));
+        $response->set('qop', self::QOP);
         $response->set('username', $options['username'] ?? $this->getCurrentUser());
         $response->set('realm', $options['realm'] ?? $this->getRealmFromChallenge($challenge));
         $response->set('digest-uri', $options['digest-uri'] ?? $this->getDigestUri($options, $response));
-        if ($response->get('qop') === 'auth-conf' && $response->get('cipher') === null) {
-            $this->setCipherForChallenge($options, $response, $challenge);
-        }
 
         return $response;
     }
@@ -150,125 +136,20 @@ final readonly class DigestMD5MessageFactory implements MessageFactoryInterface
     }
 
     /**
-     * @param array<string, mixed> $options
-     *
-     * @return string[]
-     */
-    private function generateAvailableQops(array $options): array
-    {
-        $qop = ['auth'];
-
-        if (($options['use_integrity'] ?? false) === true) {
-            $qop[] = 'auth-int';
-        }
-        if (($options['use_privacy'] ?? false) === true) {
-            $qop[] = 'auth-conf';
-        }
-
-        return $qop;
-    }
-
-    /**
      * @throws SaslException
      */
-    private function selectQopFromChallenge(
-        Message $challenge,
-        ?string $qop,
-    ): string {
+    private function validateQopIsOffered(Message $challenge): void
+    {
         $available = $challenge->getStringArray('qop') ?? [];
         /* Per the RFC: This directive is optional; if not present it defaults to "auth". */
-        if (count($available) === 0) {
-            return 'auth';
-        }
-        $options = $qop !== null ? [$qop] : ['auth-conf', 'auth-int', 'auth'];
-
-        foreach ($options as $method) {
-            if (in_array($method, $available, true)) {
-                return $method;
-            }
+        if (count($available) === 0 || in_array(self::QOP, $available, true)) {
+            return;
         }
 
         throw new SaslException(sprintf(
-            'None of the qop values are recognized, or the one you selected is not available. Available methods are: %s',
+            'The server requires a security layer, which is not supported. Available qop values are: %s',
             implode(', ', $available),
         ));
-    }
-
-    /**
-     * @param array<string, mixed> $options
-     *
-     * @return string[]
-     *
-     * @throws SaslException
-     */
-    private function getAvailableCiphers(array $options): array
-    {
-        $cipherList = self::OPENSSL_TO_SASL_CIPHERS;
-
-        # If specific cipher(s) are already wanted, filter the list...
-        if (isset($options['cipher'])) {
-            $wanted = (array) $options['cipher'];
-            $cipherList = array_filter(
-                $cipherList,
-                static fn (string $name): bool => in_array($name, $wanted, true),
-            );
-        }
-
-        # Now filter it based on what ciphers actually show as available in OpenSSL...
-        $available = openssl_get_cipher_methods();
-        foreach ($cipherList as $cipher => $name) {
-            if (!in_array($cipher, $available, true)) {
-                unset($cipherList[$cipher]);
-            }
-        }
-
-        if (count($cipherList) === 0) {
-            throw new SaslException('There are no available ciphers for auth-conf.');
-        }
-
-        return array_values($cipherList);
-    }
-
-    /**
-     * @param array<string, mixed> $options
-     *
-     * @throws SaslException
-     */
-    private function setCipherForChallenge(
-        array $options,
-        Message $response,
-        Message $challenge,
-    ): void {
-        if (!$challenge->has('cipher')) {
-            throw new SaslException('The client requested auth-conf, but the challenge contains no ciphers.');
-        }
-        $ciphers = $challenge->getStringArray('cipher') ?? [];
-        # If we are requesting a specific cipher, then only check that one...
-        $toCheck = isset($options['cipher'])
-            ? (array) $options['cipher']
-            : array_map(static fn (DigestMD5Cipher $c): string => $c->value, [
-                DigestMD5Cipher::THREE_DES,
-                DigestMD5Cipher::DES,
-                DigestMD5Cipher::RC4,
-                DigestMD5Cipher::RC4_56,
-                DigestMD5Cipher::RC4_40,
-            ]);
-
-        $selected = null;
-        foreach ($toCheck as $selection) {
-            if (is_string($selection) && in_array($selection, $ciphers, true)) {
-                $selected = $selection;
-                break;
-            }
-        }
-        if ($selected === null) {
-            throw new SaslException(sprintf(
-                'No recognized ciphers were offered in the challenge: %s',
-                implode(', ', $ciphers),
-            ));
-        }
-
-        $response->set('cipher', $selected);
     }
 
     /**

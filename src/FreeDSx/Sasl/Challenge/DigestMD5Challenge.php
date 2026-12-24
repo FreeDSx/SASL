@@ -56,6 +56,9 @@ final class DigestMD5Challenge implements ChallengeInterface
             $options ?? new DigestMD5Options(),
             DigestMD5Options::class,
         );
+        if ($resolved->isUseIntegrity() || $resolved->isUsePrivacy()) {
+            throw new SaslException('DIGEST-MD5 does not support a security layer.');
+        }
 
         $message = $received === null ? null : $this->encoder->decode($received, $this->context);
         $response = $this->context->isServerMode()
@@ -81,11 +84,6 @@ final class DigestMD5Challenge implements ChallengeInterface
         }
 
         $this->verifyRspAuth($message);
-        $this->context->setHasSecurityLayer($options->isUseIntegrity() || $options->isUsePrivacy());
-        if ($this->context->hasSecurityLayer()) {
-            $this->context->set('seqnumsnt', 0);
-            $this->context->set('seqnumrcv', 0);
-        }
 
         return null;
     }
@@ -142,17 +140,9 @@ final class DigestMD5Challenge implements ChallengeInterface
     ): string {
         $password = $options->getPassword() ?? '';
 
-        $qop = match (true) {
-            $options->isUsePrivacy() => 'auth-conf',
-            $options->isUseIntegrity() => 'auth-int',
-            default => 'auth',
-        };
-        $this->context->set('qop', $qop);
-
         $messageOpts = [
             'username' => $options->getUsername(),
             'digest-uri' => $options->getHost() !== null ? ($options->getService() . '/' . $options->getHost()) : null,
-            'qop' => $qop,
             'nonce_size' => $options->getNonceSize(),
             'service' => $options->getService(),
         ];
@@ -161,9 +151,6 @@ final class DigestMD5Challenge implements ChallengeInterface
         }
         if ($options->getNonce() !== null) {
             $messageOpts['nonce'] = $options->getNonce();
-        }
-        if ($options->getCipher() !== null) {
-            $messageOpts['cipher'] = $options->getCipher();
         }
         $response = $this->factory->create(
             DigestMD5MessageType::CLIENT_RESPONSE,
@@ -188,12 +175,6 @@ final class DigestMD5Challenge implements ChallengeInterface
             ),
         );
 
-        # The A1 / cipher value is used in the security layer.
-        if ($options->isUseIntegrity() || $options->isUsePrivacy()) {
-            $this->context->set('a1', hex2bin(DigestMD5Mechanism::computeA1($password, $message, $response)));
-            $this->context->set('cipher', $response->get('cipher'));
-        }
-
         return $this->encoder->encode($response, $this->context);
     }
 
@@ -214,16 +195,11 @@ final class DigestMD5Challenge implements ChallengeInterface
         #       using that.
         $password = $options->getPassword();
         $qop = $received->getString('qop');
-        $cipher = $received->getString('cipher');
         if ($password === null) {
             return null;
         }
         # Client selected a qop we did not advertise...
         if (!in_array($qop, $this->challenge->getStringArray('qop') ?? [], true)) {
-            return null;
-        }
-        # Client selected a cipher we did not advertise...
-        if (!in_array($cipher, $this->challenge->getStringArray('cipher') ?? [], true)) {
             return null;
         }
         # The client sent a nonce without the minimum length from the RFC...
@@ -247,13 +223,6 @@ final class DigestMD5Challenge implements ChallengeInterface
         if ($received->has(SaslContext::AUTHZID)) {
             $this->context->set(SaslContext::AUTHZID, $received->getString(SaslContext::AUTHZID));
         }
-        if ($qop === 'auth-int' || $qop === 'auth-conf') {
-            $this->context->setHasSecurityLayer(true);
-            $this->context->set('a1', hex2bin(DigestMD5Mechanism::computeA1((string) $password, $this->challenge, $received)));
-            $this->context->set('cipher', $received->get('cipher'));
-            $this->context->set('seqnumsnt', 0);
-            $this->context->set('seqnumrcv', 0);
-        }
 
         return $this->factory->create(
             DigestMD5MessageType::SERVER_RESPONSE,
@@ -269,13 +238,9 @@ final class DigestMD5Challenge implements ChallengeInterface
         $this->challenge = $this->factory->create(
             DigestMD5MessageType::SERVER_CHALLENGE,
             [
-                'use_integrity' => $options->isUseIntegrity(),
-                'use_privacy' => $options->isUsePrivacy(),
                 'nonce' => $options->getNonce(),
                 'nonce_size' => $options->getNonceSize(),
                 'realm' => $options->getRealm(),
-                'maxbuf' => $options->getMaxbuf(),
-                'cipher' => $options->getCipher(),
             ],
         );
 

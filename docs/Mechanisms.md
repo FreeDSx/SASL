@@ -34,8 +34,8 @@ The strongest SCRAM hash is preferred, followed by DIGEST-MD5, CRAM-MD5, PLAIN a
 |------------------------------|------------------------------------------------------------------------------------------|
 | `setUseChannelBinding(bool)` | Prefer the `-PLUS` mechanisms, for when you have channel binding data                    |
 | `setUseExternal(bool)`       | Prefer EXTERNAL, for when a lower layer (e.g. a TLS client certificate) identifies you   |
-| `setUseIntegrity(bool)`      | Only consider mechanisms with an integrity layer                                         |
-| `setUsePrivacy(bool)`        | Only consider mechanisms with a privacy layer                                            |
+| `setUseIntegrity(bool)`      | Only consider mechanisms with an integrity layer, which no included mechanism has        |
+| `setUsePrivacy(bool)`        | Only consider mechanisms with a privacy layer, which no included mechanism has           |
 
 An exception is thrown if only PLAIN or ANONYMOUS is left because SCRAM is offered with channel binding alone. Use `setUseChannelBinding(true)`, or get the mechanism by name. This does not apply if your `supported` list leaves out the `-PLUS` mechanism offered.
 
@@ -205,35 +205,29 @@ $response = $challenge->challenge(
 > [!WARNING]
 > DIGEST-MD5 is deprecated, use a SCRAM-SHA-* mechanism instead. It is included for legacy interoperability only, as RFC 6331 moved it to Historic and it relies on MD5.
 
-Multi-round MD5-based authentication with optional integrity and privacy security layers. Implements RFC 2831.
+Multi-round MD5-based authentication. Implements the authentication (`qop=auth`) part of RFC 2831.
 
-**Security:** Authenticates without plaintext password. Optionally provides integrity (`auth-int`) or privacy (`auth-conf`) security layers.
+**Security:** Authenticates without plaintext password. The integrity (`auth-int`) and privacy (`auth-conf`) security layers are not supported, use TLS instead.
 
 **Client options** (`DigestMD5Options`):
 
-| Setter                  | Default      | Description                                       |
-|-------------------------|--------------|---------------------------------------------------|
-| `setUsername(string)`   | *(required)* | Username                                          |
-| `setPassword(string)`   | *(required)* | User password                                     |
-| `setHost(string)`       | `null`       | Hostname for the digest-uri                       |
-| `setRealm(string)`      | `null`       | Authentication realm                              |
-| `setUseIntegrity(bool)` | `false`      | Enable integrity layer (`qop=auth-int`)           |
-| `setUsePrivacy(bool)`   | `false`      | Enable privacy/encryption layer (`qop=auth-conf`) |
-| `setService(string)`    | `'ldap'`     | SASL service name                                 |
-| `setCnonce(string)`     | random       | Client nonce                                      |
-| `setCipher(string)`     | auto         | Cipher for privacy (e.g. `'rc4'`, `'3des'`)       |
+| Setter                | Default      | Description                 |
+|-----------------------|--------------|-----------------------------|
+| `setUsername(string)` | *(required)* | Username                    |
+| `setPassword(string)` | *(required)* | User password               |
+| `setHost(string)`     | `null`       | Hostname for the digest-uri |
+| `setService(string)`  | `'ldap'`     | SASL service name           |
+| `setCnonce(string)`   | random       | Client nonce                |
 
 The client throws if the server's final `rspauth` value is wrong, as the server then does not know the password.
 
 **Server options** (`DigestMD5Options`):
 
-| Setter                  | Default      | Description                                       |
-|-------------------------|--------------|---------------------------------------------------|
-| `setPassword(string)`   | *(required)* | User password used to verify the client response  |
-| `setUseIntegrity(bool)` | `false`      | Offer integrity layer                             |
-| `setUsePrivacy(bool)`   | `false`      | Offer privacy layer                              |
-| `setService(string)`    | `'ldap'`     | SASL service name                                 |
-| `setNonce(string)`      | random       | Override the server nonce                         |
+| Setter                | Default      | Description                                      |
+|-----------------------|--------------|--------------------------------------------------|
+| `setPassword(string)` | *(required)* | User password used to verify the client response |
+| `setRealm(string)`    | the hostname | Authentication realm                             |
+| `setNonce(string)`    | random       | Override the server nonce                        |
 
 ```php
 use FreeDSx\Sasl\Options\DigestMD5Options;
@@ -374,7 +368,7 @@ $response = $challenge->challenge($serverFinal);
 | EXTERNAL    | Yes (external) |       No        |      No       |         No         |
 | PLAIN       |      Yes       |       No        |      No       |      **Yes**       |
 | CRAM-MD5    |      Yes       |       No        |      No       |         No         |
-| DIGEST-MD5  |      Yes       |    Optional     |   Optional    |         No         |
+| DIGEST-MD5  |      Yes       |       No        |      No       |         No         |
 | SCRAM-SHA-* |  Yes (mutual)  |       No        |      No       |         No         |
 
 For new integrations, prefer `SCRAM-SHA-256` or higher over `PLAIN`, `CRAM-MD5`, and `DIGEST-MD5`.

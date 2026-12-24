@@ -13,10 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Sasl;
 
+use FreeDSx\Sasl\Challenge\ChallengeInterface;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\DigestMD5Options;
 use FreeDSx\Sasl\Sasl;
+use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -77,6 +79,65 @@ final class DigestMD5ExchangeTest extends TestCase
         $client->challenge(
             'rspauth=' . str_repeat('0', 32),
             $options,
+        );
+    }
+
+    public function testBothSidesAuthenticateEachOther(): void
+    {
+        $clientOptions = (new DigestMD5Options())
+            ->setUsername('user')
+            ->setPassword('secret')
+            ->setHost('ldap.example.com');
+        $client = $this->sasl->get(MechanismName::DIGEST_MD5)->challenge();
+        $server = $this->sasl->get(MechanismName::DIGEST_MD5)->challenge(serverMode: true);
+
+        $serverContext = $this->answerServer(
+            $client,
+            $server,
+            $clientOptions,
+        );
+        $clientContext = $client->challenge(
+            $serverContext->getResponse(),
+            $clientOptions,
+        );
+
+        self::assertTrue($serverContext->isAuthenticated());
+        self::assertTrue($clientContext->isAuthenticated());
+        self::assertFalse($clientContext->hasSecurityLayer());
+    }
+
+    public function testServerRefusesAWrongPassword(): void
+    {
+        $serverContext = $this->answerServer(
+            $this->sasl->get(MechanismName::DIGEST_MD5)->challenge(),
+            $this->sasl->get(MechanismName::DIGEST_MD5)->challenge(serverMode: true),
+            (new DigestMD5Options())->setUsername('user')->setPassword('wrong'),
+        );
+
+        self::assertTrue($serverContext->isComplete());
+        self::assertFalse($serverContext->isAuthenticated());
+        self::assertNull($serverContext->getResponse());
+    }
+
+    private function answerServer(
+        ChallengeInterface $client,
+        ChallengeInterface $server,
+        DigestMD5Options $clientOptions,
+    ): SaslContext {
+        $serverOptions = (new DigestMD5Options())
+            ->setPassword('secret')
+            ->setRealm('example.com');
+        $clientResponse = $client->challenge(
+            $server->challenge(
+                null,
+                $serverOptions,
+            )->getResponse(),
+            $clientOptions,
+        )->getResponse();
+
+        return $server->challenge(
+            $clientResponse,
+            $serverOptions,
         );
     }
 

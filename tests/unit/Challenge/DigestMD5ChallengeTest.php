@@ -19,6 +19,7 @@ use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Message;
 use FreeDSx\Sasl\Options\DigestMD5Options;
 use FreeDSx\Sasl\SaslContext;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class DigestMD5ChallengeTest extends TestCase
@@ -31,15 +32,12 @@ final class DigestMD5ChallengeTest extends TestCase
 
     private string $rspAuthData;
 
-    private string $rspAuthSuccess;
-
     protected function setUp(): void
     {
         $this->challenge = new DigestMD5Challenge();
         $this->encoder = new DigestMD5Encoder();
         $this->challengeData = (string) hex2bin('6e6f6e63653d225a7a6b307578374b674f56506d4e37644c6f66476d394b714e6573626e43585263494151536d787551456b3d222c7265616c6d3d226875682d737973222c716f703d22617574682c617574682d696e742c617574682d636f6e66222c6369706865723d227263342d34302c7263342d35362c7263342c6465732c33646573222c6d61786275663d36353533362c636861727365743d7574662d382c616c676f726974686d3d6d64352d73657373');
         $this->rspAuthData = (string) hex2bin('727370617574683d3333323832383833643136316261376337656631616166633337666162393438');
-        $this->rspAuthSuccess = (string) hex2bin('727370617574683d3333323832383833643136316261376337656631616166633337666162393438');
     }
 
     public function testThatClientResponseIsGeneratedFromChallenge(): void
@@ -47,12 +45,12 @@ final class DigestMD5ChallengeTest extends TestCase
         $response = $this->encoder->decode(
             (string) $this->challenge->challenge(
                 $this->challengeData,
-                (new DigestMD5Options())->setUsePrivacy(true),
+                (new DigestMD5Options())->setUsername('foo'),
             )->getResponse(),
             (new SaslContext())->setIsServerMode(true),
         );
 
-        self::assertSame('auth-conf', $response->get('qop'));
+        self::assertSame('auth', $response->get('qop'));
         self::assertNotEmpty($response->get('response'), 'The response value is empty.');
     }
 
@@ -61,7 +59,7 @@ final class DigestMD5ChallengeTest extends TestCase
         $response = $this->encoder->decode(
             (string) $this->challenge->challenge(
                 $this->challengeData,
-                (new DigestMD5Options())->setUsePrivacy(true)->setHost('foo.bar.local'),
+                (new DigestMD5Options())->setUsername('foo')->setHost('foo.bar.local'),
             )->getResponse(),
             (new SaslContext())->setIsServerMode(true),
         );
@@ -69,23 +67,31 @@ final class DigestMD5ChallengeTest extends TestCase
         self::assertSame('ldap/foo.bar.local', $response->get('digest-uri'));
     }
 
-    public function testSecurityLayerIsInitializedProperlyInTheContext(): void
+    #[DataProvider('securityLayerOptions')]
+    public function testARequestForASecurityLayerIsRefused(
+        bool $isServerMode,
+        DigestMD5Options $options,
+    ): void {
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('does not support a security layer');
+
+        (new DigestMD5Challenge($isServerMode))->challenge(
+            null,
+            $options,
+        );
+    }
+
+    /**
+     * @return array<string, array{bool, DigestMD5Options}>
+     */
+    public static function securityLayerOptions(): array
     {
-        $options = (new DigestMD5Options())
-            ->setUsePrivacy(true)
-            ->setCipher('rc4')
-            ->setUsername('WillifoA')
-            ->setPassword('Password1')
-            ->setCnonce('tQvBPuDOMTE=')
-            ->setNonce('Zzk0ux7KgOVPmN7dLofGm9KqNesbnCXRcIAQSmxuQEk=');
-
-        $this->challenge->challenge($this->challengeData, $options);
-        $context = $this->challenge->challenge($this->rspAuthSuccess, $options);
-
-        self::assertTrue($context->isAuthenticated(), 'Context should be authenticated, but was not.');
-        self::assertTrue($context->hasSecurityLayer(), 'Context should have a security layer, but it does not.');
-        self::assertSame(0, $context->get('seqnumsnt'));
-        self::assertSame(0, $context->get('seqnumrcv'));
+        return [
+            'client integrity' => [false, (new DigestMD5Options())->setUseIntegrity(true)],
+            'client privacy' => [false, (new DigestMD5Options())->setUsePrivacy(true)],
+            'server integrity' => [true, (new DigestMD5Options())->setUseIntegrity(true)],
+            'server privacy' => [true, (new DigestMD5Options())->setUsePrivacy(true)],
+        ];
     }
 
     public function testClientRefusesAServerWhoseRspauthDoesNotMatch(): void
@@ -108,15 +114,11 @@ final class DigestMD5ChallengeTest extends TestCase
     {
         $serverChallenge = new DigestMD5Challenge(true);
         $challenge = $this->encoder->decode(
-            (string) $serverChallenge->challenge(
-                null,
-                (new DigestMD5Options())->setUseIntegrity(true)->setUsePrivacy(true),
-            )->getResponse(),
+            (string) $serverChallenge->challenge()->getResponse(),
             new SaslContext(),
         );
 
-        self::assertSame(['auth', 'auth-int', 'auth-conf'], $challenge->get('qop'));
-        self::assertNotEmpty($challenge->get('cipher'), 'The cipher value is empty.');
+        self::assertSame(['auth'], $challenge->get('qop'));
         self::assertNotEmpty($challenge->get('nonce'), 'The nonce must be generated.');
     }
 
@@ -145,11 +147,6 @@ final class DigestMD5ChallengeTest extends TestCase
         );
 
         self::assertFalse($context->isAuthenticated());
-    }
-
-    public function testGenerateServerResponseToClientResponse(): void
-    {
-        self::markTestSkipped('Test does not work on newer PHP due to deprecated ciphers it seems. Needs investigation.');
     }
 
     public function testIsCompleteIsNotTrueUntilTheRspauthIsProcessed(): void
