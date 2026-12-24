@@ -224,6 +224,16 @@ final class DigestMD5EncoderTest extends TestCase
         $this->encoder->decode('digest-uri="foo/bar",digest-uri="bar/foo"', new SaslContext());
     }
 
+    public function testDecodingAQuotedListIgnoresWhitespaceAroundItsValues(): void
+    {
+        $message = $this->encoder->decode('qop="auth-int, auth ,  auth-conf"', new SaslContext());
+
+        self::assertSame(
+            ['auth-int', 'auth', 'auth-conf'],
+            $message->get('qop'),
+        );
+    }
+
     public function testDecodingQuotedValuesWithEscapedQuotes(): void
     {
         $message = $this->encoder->decode('username="foo\"bar"', new SaslContext());

@@ -115,6 +115,10 @@ final class DigestMD5Challenge implements ChallengeInterface
         ?Message $received,
         DigestMD5Options $options,
     ): ?string {
+        if ($this->context->isComplete()) {
+            throw new SaslException('The DIGEST-MD5 exchange is already complete.');
+        }
+
         $response = $received === null
             ? $this->generateServerChallenge($options)
             : $this->generateServerVerification($received, $options);
