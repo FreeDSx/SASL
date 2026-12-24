@@ -16,6 +16,7 @@ namespace FreeDSx\Sasl\Encoder;
 use FreeDSx\Sasl\Exception\SaslEncodingException;
 use FreeDSx\Sasl\Message;
 use FreeDSx\Sasl\SaslContext;
+use SensitiveParameter;
 
 /**
  * Encodes / decodes PLAIN messages.
@@ -48,6 +49,7 @@ final readonly class PlainEncoder implements EncoderInterface
      * The authzid is null when the client omitted it, which RFC 4616 2 has the server derive from the authcid.
      */
     public function decode(
+        #[SensitiveParameter]
         string $data,
         SaslContext $context,
     ): Message {
@@ -62,7 +64,7 @@ final readonly class PlainEncoder implements EncoderInterface
         ]);
     }
 
-    private function validate(string $data): string
+    private function validate(#[SensitiveParameter] string $data): string
     {
         if (str_contains($data, "\x00")) {
             throw new SaslEncodingException('PLAIN mechanism data cannot contain a null character.');
