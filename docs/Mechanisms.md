@@ -37,7 +37,7 @@ The strongest SCRAM hash is preferred, followed by DIGEST-MD5, CRAM-MD5, PLAIN a
 | `setUseIntegrity(bool)`      | Only consider mechanisms with an integrity layer                                         |
 | `setUsePrivacy(bool)`        | Only consider mechanisms with a privacy layer                                            |
 
-An exception is thrown if only PLAIN or ANONYMOUS is left because SCRAM is offered with channel binding alone. Use `setUseChannelBinding(true)`, or get the mechanism by name.
+An exception is thrown if only PLAIN or ANONYMOUS is left because SCRAM is offered with channel binding alone. Use `setUseChannelBinding(true)`, or get the mechanism by name. This does not apply if your `supported` list leaves out the `-PLUS` mechanism offered.
 
 Each mechanism exposes a challenge object for the client or the server:
 
@@ -135,6 +135,8 @@ Sends credentials as plaintext. Use only over TLS.
 | Setter                 | Default      | Description                                                           |
 |------------------------|--------------|----------------------------------------------------------------------|
 | `setValidate(Closure)` | *(required)* | `Closure(?string $authzId, string $authcId, string $password): bool` |
+
+Add `#[SensitiveParameter]` to the closure's password parameter to keep it out of the stack trace if the closure throws.
 
 ```php
 use FreeDSx\Sasl\Options\PlainOptions;

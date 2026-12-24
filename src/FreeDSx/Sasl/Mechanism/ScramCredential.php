@@ -287,7 +287,7 @@ final readonly class ScramCredential
     /**
      * @throws SaslException
      */
-    private static function decode(string $value): string
+    private static function decode(#[SensitiveParameter] string $value): string
     {
         $decoded = base64_decode(
             $value,

@@ -19,6 +19,7 @@ use FreeDSx\Sasl\Message;
 use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
 use FreeDSx\Sasl\Options\PlainOptions;
 use FreeDSx\Sasl\SaslContext;
+use SensitiveParameter;
 
 /**
  * The PLAIN challenge / response class.
@@ -41,6 +42,7 @@ final readonly class PlainChallenge implements ChallengeInterface
     }
 
     public function challenge(
+        #[SensitiveParameter]
         ?string $received = null,
         ?ChallengeOptionsInterface $options = null,
     ): SaslContext {
