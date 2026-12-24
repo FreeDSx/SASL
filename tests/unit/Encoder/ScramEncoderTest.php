@@ -196,6 +196,31 @@ final class ScramEncoderTest extends TestCase
         $this->encoder->decode('r=validnonce,malformed', $this->context);
     }
 
+    #[DataProvider('invalidAttributeNames')]
+    public function testDecodeRefusesAnAttributeNameThatIsNotASingleLetter(string $attribute): void
+    {
+        $this->expectException(SaslEncodingException::class);
+        $this->expectExceptionMessage('must be a single letter');
+
+        $this->encoder->decode(
+            'n,a=user,n=user,r=clientnonce,' . $attribute,
+            $this->context,
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidAttributeNames(): array
+    {
+        return [
+            'the key the authzid is stored under' => ['authzid=admin'],
+            'the key the GS2 header is stored under' => ['gs2-header=n'],
+            'no name' => ['=value'],
+            'a digit' => ['1=value'],
+        ];
+    }
+
     public function testDecodeThrowsOnMandatoryExtension(): void
     {
         $this->expectException(SaslEncodingException::class);

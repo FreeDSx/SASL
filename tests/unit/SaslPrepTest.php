@@ -41,6 +41,22 @@ final class SaslPrepTest extends TestCase
         SaslPrep::prepare($input);
     }
 
+    public function testPrepareNamesTheRequiredPcreVersionWhenTheBidirectionalCheckCannotRun(): void
+    {
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '50');
+
+        try {
+            $this->expectException(SaslException::class);
+            $this->expectExceptionMessage('require PCRE2 10.40 or newer');
+
+            SaslPrep::prepare(str_repeat("\u{0627}1", 1000) . "\u{0627}");
+        } finally {
+            ini_restore('pcre.jit');
+            ini_restore('pcre.backtrack_limit');
+        }
+    }
+
     /**
      * @return array<int, array{string, string, string}>
      */

@@ -35,6 +35,11 @@ final readonly class ScramEncoder implements EncoderInterface
     private const MATCH_GS2_HEADER = '/^(n|y|p=[^,]*),(a=[^,]*)?,(.*)$/';
 
     /**
+     * Matches an attribute name, which is always a single letter (RFC 5802 §5.1).
+     */
+    private const MATCH_ATTRIBUTE_NAME = '/\A[A-Za-z]\z/';
+
+    /**
      * Message key under which the raw GS2 header bytes are stored.
      */
     public const GS2_HEADER = 'gs2-header';
@@ -83,6 +88,11 @@ final readonly class ScramEncoder implements EncoderInterface
             $attr = substr($part, 0, $eqPos);
             # The value may itself contain '=' (e.g. base64 padding), so we only split on the first '='.
             $value = substr($part, $eqPos + 1);
+
+            # Longer names are refused, as they could pass for the GS2 header and authzid stored on the message.
+            if (preg_match(self::MATCH_ATTRIBUTE_NAME, $attr) !== 1) {
+                throw new SaslEncodingException('A SCRAM attribute name must be a single letter.');
+            }
 
             # RFC 5802 section 5: an unknown mandatory extension (m=) must cause authentication to fail.
             if ($attr === 'm') {
