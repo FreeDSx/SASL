@@ -17,11 +17,14 @@ use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\AnonymousMechanism;
 use FreeDSx\Sasl\Mechanism\CramMD5Mechanism;
 use FreeDSx\Sasl\Mechanism\DigestMD5Mechanism;
+use FreeDSx\Sasl\Mechanism\MechanismInterface;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Mechanism\PlainMechanism;
+use FreeDSx\Sasl\Mechanism\ScramMechanism;
 use FreeDSx\Sasl\MechanismSelector;
 use FreeDSx\Sasl\Options\SelectOptions;
 use FreeDSx\Sasl\Sasl;
+use FreeDSx\Sasl\SecurityStrength;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -53,18 +56,46 @@ final class MechanismSelectorTest extends TestCase
         self::assertSame(MechanismName::CRAM_MD5, $choice->getName());
     }
 
-    public function testSelectWithUseIntegrity(): void
-    {
-        $choice = $this->selector->select([], (new SelectOptions())->setUseIntegrity(true));
+    #[DataProvider('securityLayerCases')]
+    public function testSelectOnlyConsidersAMechanismWithTheSecurityLayerAskedFor(
+        bool $supportsIntegrity,
+        bool $supportsPrivacy,
+        SelectOptions $options,
+    ): void {
+        $layered = $this->createMock(MechanismInterface::class);
+        $layered->method('getName')
+            ->willReturn(MechanismName::DIGEST_MD5);
+        $layered->method('securityStrength')
+            ->willReturn(new SecurityStrength(
+                supportsIntegrity: $supportsIntegrity,
+                supportsPrivacy: $supportsPrivacy,
+                supportsAuth: true,
+                isPlainTextAuth: false,
+                maxKeySize: 128,
+            ));
+        $selector = new MechanismSelector([
+            new ScramMechanism(MechanismName::SCRAM_SHA256),
+            $layered,
+        ]);
 
-        self::assertSame(MechanismName::DIGEST_MD5, $choice->getName());
+        self::assertSame(
+            $layered,
+            $selector->select(
+                [],
+                $options,
+            ),
+        );
     }
 
-    public function testSelectWithUsePrivacy(): void
+    /**
+     * @return array<string, array{bool, bool, SelectOptions}>
+     */
+    public static function securityLayerCases(): array
     {
-        $choice = $this->selector->select([], (new SelectOptions())->setUsePrivacy(true));
-
-        self::assertSame(MechanismName::DIGEST_MD5, $choice->getName());
+        return [
+            'integrity' => [true, false, (new SelectOptions())->setUseIntegrity(true)],
+            'privacy' => [false, true, (new SelectOptions())->setUsePrivacy(true)],
+        ];
     }
 
     public function testSelectWithoutPrivacyOrIntegrityStillSelectsTheBetterChoiceForAuth(): void

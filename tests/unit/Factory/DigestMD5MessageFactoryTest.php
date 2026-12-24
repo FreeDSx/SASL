@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Sasl\Factory;
 
 use FreeDSx\Sasl\Encoder\DigestMD5Encoder;
+use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Factory\DigestMD5MessageFactory;
 use FreeDSx\Sasl\Factory\DigestMD5MessageType;
 use FreeDSx\Sasl\Message;
@@ -36,17 +37,30 @@ final class DigestMD5MessageFactoryTest extends TestCase
     {
         $challenge = $this->factory->create(
             DigestMD5MessageType::SERVER_CHALLENGE,
-            ['use_integrity' => true, 'use_privacy' => true],
         );
 
-        self::assertCount(7, $challenge->toArray());
+        self::assertCount(5, $challenge->toArray());
         self::assertSame('md5-sess', $challenge->get('algorithm'));
-        self::assertSame(['auth', 'auth-int', 'auth-conf'], $challenge->get('qop'));
-        self::assertSame('65536', $challenge->get('maxbuf'));
+        self::assertSame(['auth'], $challenge->get('qop'));
         self::assertSame('utf-8', $challenge->get('charset'));
         self::assertNotEmpty($challenge->get('realm'), 'The realm value is empty.');
         self::assertNotEmpty($challenge->get('nonce'), 'The nonce value is empty.');
-        self::assertNotEmpty($challenge->get('cipher'), 'The cipher value is empty.');
+    }
+
+    public function testCreateClientResponseRefusesAChallengeThatRequiresASecurityLayer(): void
+    {
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('auth-int, auth-conf');
+
+        $this->factory->create(
+            DigestMD5MessageType::CLIENT_RESPONSE,
+            ['service' => 'ldap'],
+            new Message([
+                'nonce' => 'foo',
+                'realm' => 'bar',
+                'qop' => ['auth-int', 'auth-conf'],
+            ]),
+        );
     }
 
     public function testCreateClientResponse(): void
@@ -61,8 +75,8 @@ final class DigestMD5MessageFactoryTest extends TestCase
             $challenge,
         );
 
-        self::assertCount(9, $response->toArray());
-        self::assertSame('auth-conf', $response->get('qop'));
+        self::assertCount(8, $response->toArray());
+        self::assertSame('auth', $response->get('qop'));
         $digestUri = $response->get('digest-uri');
         self::assertIsString($digestUri);
         self::assertStringStartsWith('ldap/huh-sys', $digestUri);

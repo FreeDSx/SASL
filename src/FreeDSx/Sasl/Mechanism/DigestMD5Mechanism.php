@@ -17,7 +17,6 @@ use FreeDSx\Sasl\Challenge\ChallengeInterface;
 use FreeDSx\Sasl\Challenge\DigestMD5Challenge;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Message;
-use FreeDSx\Sasl\Security\DigestMD5SecurityLayer;
 use FreeDSx\Sasl\Security\SecurityLayerInterface;
 use FreeDSx\Sasl\SecurityStrength;
 
@@ -45,17 +44,22 @@ final readonly class DigestMD5Mechanism implements MechanismInterface
     public function securityStrength(): SecurityStrength
     {
         return new SecurityStrength(
-            supportsIntegrity: true,
-            supportsPrivacy: true,
+            supportsIntegrity: false,
+            supportsPrivacy: false,
             supportsAuth: true,
             isPlainTextAuth: false,
-            maxKeySize: 128,
+            maxKeySize: 0,
         );
     }
 
+    /**
+     * The security layers of RFC 2831 are not implemented.
+     *
+     * @throws SaslException
+     */
     public function securityLayer(): SecurityLayerInterface
     {
-        return new DigestMD5SecurityLayer();
+        throw new SaslException('DIGEST-MD5 does not support a security layer.');
     }
 
     public function __toString(): string
@@ -70,14 +74,9 @@ final readonly class DigestMD5Mechanism implements MechanismInterface
      *      { nonce-value, ":" nc-value, ":",
      *        cnonce-value, ":", qop-value, ":", HEX(H(A2)) }))
      *
-     * If the "qop" directive's value is "auth", then A2 is:
+     * As the "qop" directive's value is "auth", A2 is:
      *
      *   A2 = { "AUTHENTICATE:", digest-uri-value }
-     *
-     * If the "qop" value is "auth-int" or "auth-conf" then A2 is:
-     *
-     *   A2 = { "AUTHENTICATE:", digest-uri-value,
-     *      ":00000000000000000000000000000000" }
      *
      * If this is the server context, then the beginning of A2 is just a semi-colon.
      *
@@ -89,18 +88,14 @@ final readonly class DigestMD5Mechanism implements MechanismInterface
         Message $response,
         bool $useServerMode = false,
     ): string {
-        $a1 = self::computeA1($password, $challenge, $response);
-
         $qop = $response->getString('qop');
-        $digestUri = $response->getString('digest-uri');
-        $a2 = $useServerMode ? self::A2_SERVER : self::A2_CLIENT;
+        if ($qop !== 'auth') {
+            throw new SaslException('The qop directive must be auth, as a security layer is not supported.');
+        }
 
-        $a2 .= match ($qop) {
-            'auth' => $digestUri,
-            'auth-int', 'auth-conf' => $digestUri . ':00000000000000000000000000000000',
-            default => throw new SaslException('The qop directive must be one of: auth, auth-conf, auth-int.'),
-        };
-        $a2 = hash('md5', $a2);
+        $a1 = self::computeA1($password, $challenge, $response);
+        $a2 = $useServerMode ? self::A2_SERVER : self::A2_CLIENT;
+        $a2 = hash('md5', $a2 . $response->getString('digest-uri'));
 
         return hash('md5', sprintf(
             '%s:%s:%s:%s:%s:%s',
@@ -108,7 +103,7 @@ final readonly class DigestMD5Mechanism implements MechanismInterface
             $challenge->getString('nonce'),
             str_pad(dechex($response->getIntOrParse('nc') ?? 0), 8, '0', STR_PAD_LEFT),
             $response->getString('cnonce'),
-            $response->getString('qop'),
+            $qop,
             $a2,
         ));
     }

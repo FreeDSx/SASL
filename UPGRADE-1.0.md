@@ -174,26 +174,25 @@ A client using a `-PLUS` mechanism must now set both, as the type no longer defa
 ```php
 // before
 $challenge->challenge($received, [
-    'use_privacy'  => true,
-    'use_integrity' => false,
-    'username'     => 'alice',
-    'password'     => 'secret',
-    'host'         => 'ldap.example.com',
-    'nonce_size'   => 32,
+    'username'   => 'alice',
+    'password'   => 'secret',
+    'host'       => 'ldap.example.com',
+    'nonce_size' => 32,
 ]);
 
 // after
 use FreeDSx\Sasl\Options\DigestMD5Options;
 
 $challenge->challenge($received, (new DigestMD5Options())
-    ->setUsePrivacy(true)
     ->setUsername('alice')
     ->setPassword('secret')
     ->setHost('ldap.example.com')
     ->setNonceSize(32));
 ```
 
-Key renames: `use_integrity` → `setUseIntegrity()`, `use_privacy` → `setUsePrivacy()`, `nonce_size` → `setNonceSize()`.
+Key renames: `nonce_size` → `setNonceSize()`.
+
+The integrity and privacy security layers have been removed, along with the `cipher` and `maxbuf` options and the `SaslBuffer` and `SaslBufferException` classes. Asking for a layer with `setUseIntegrity(true)` or `setUsePrivacy(true)` throws a `SaslException`. Use TLS to protect the connection instead.
 
 A wrong `rspauth` value from the server now throws a `SaslException`, instead of only leaving the context unauthenticated.
 

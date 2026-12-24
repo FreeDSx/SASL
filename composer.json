@@ -28,9 +28,6 @@
     "squizlabs/php_codesniffer": "^3.7",
     "slevomat/coding-standard": "^7.2"
   },
-  "suggest": {
-    "ext-openssl": "Needed for encryption for certain mechanisms."
-  },
   "autoload": {
     "psr-4": {"FreeDSx\\Sasl\\": "src/FreeDSx/Sasl"}
   },
