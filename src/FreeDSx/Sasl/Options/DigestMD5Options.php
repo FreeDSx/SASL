@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Sasl\Options;
 
+use SensitiveParameter;
+
 /**
  * Options for the DIGEST-MD5 challenge.
  *
@@ -109,7 +111,7 @@ final class DigestMD5Options implements ChallengeOptionsInterface
         return $this->password;
     }
 
-    public function setPassword(string $password): self
+    public function setPassword(#[SensitiveParameter] string $password): self
     {
         $this->password = $password;
 

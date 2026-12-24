@@ -14,12 +14,13 @@ declare(strict_types=1);
 namespace FreeDSx\Sasl\Options;
 
 use FreeDSx\Sasl\Mechanism\ScramCredential;
+use SensitiveParameter;
 
 /**
  * Options for the SCRAM challenge.
  *
- * Client-first: set username (required), and optionally cnonce and cbindType.
- * Client-final: set password (required), and optionally cbindData.
+ * Client-first: set username (required), cbindType (required to bind the channel), and optionally cnonce.
+ * Client-final: set password (required), and cbindData (required to bind the channel).
  * Server-first: optionally set nonce, and either a stored credential or a salt and iterations.
  * Server-final: set the stored credential or the password (one is required for verification).
  *
@@ -86,7 +87,7 @@ final class ScramOptions implements ChallengeOptionsInterface
         return $this->password;
     }
 
-    public function setPassword(string $password): self
+    public function setPassword(#[SensitiveParameter] string $password): self
     {
         $this->password = $password;
 

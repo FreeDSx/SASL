@@ -19,6 +19,7 @@ use FreeDSx\Sasl\Mechanism\HashAlgorithm;
 use FreeDSx\Sasl\Mechanism\ScramCredential;
 use FreeDSx\Sasl\Options\ScramOptions;
 use FreeDSx\Sasl\SaslContext;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -146,6 +147,130 @@ final class ScramChallengeTest extends TestCase
             (new ScramOptions())->setPassword(self::PASSWORD),
         );
         $this->challenge->challenge('v=aW52YWxpZHNpZ25hdHVyZQ==');
+    }
+
+    #[DataProvider('serverFinalsWithoutAProof')]
+    public function testClientRefusesAServerFinalMessageBeforeItSentItsProof(string $serverFinal): void
+    {
+        $this->challenge->challenge(
+            null,
+            (new ScramOptions())->setUsername(self::USERNAME)->setCnonce(self::CNONCE),
+        );
+
+        $this->expectException(SaslException::class);
+
+        $this->challenge->challenge($serverFinal);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function serverFinalsWithoutAProof(): array
+    {
+        return [
+            'empty signature' => ['v='],
+            'some signature' => [self::SERVER_FINAL],
+        ];
+    }
+
+    public function testClientRefusesASecondServerFirstMessage(): void
+    {
+        $this->clientAtClientFinal();
+
+        $this->expectException(SaslException::class);
+
+        $this->challenge->challenge(
+            self::SERVER_FIRST,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
+    }
+
+    public function testClientRefusesAMessageAfterTheExchangeCompleted(): void
+    {
+        $this->clientAtClientFinal();
+        $this->challenge->challenge(self::SERVER_FINAL);
+
+        $this->expectException(SaslException::class);
+
+        $this->challenge->challenge(self::SERVER_FINAL);
+    }
+
+    public function testClientReportsAnErrorTheServerSendsInPlaceOfItsFirstMessage(): void
+    {
+        $this->challenge->challenge(
+            null,
+            (new ScramOptions())->setUsername(self::USERNAME)->setCnonce(self::CNONCE),
+        );
+
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('unknown-user');
+
+        $this->challenge->challenge('e=unknown-user');
+    }
+
+    public function testClientRefusesAUsernameThatPreparesToNothing(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $this->challenge->challenge(
+            null,
+            (new ScramOptions())->setUsername("\u{00AD}"),
+        );
+    }
+
+    #[DataProvider('bindingCapableOptions')]
+    public function testClientThatCouldHaveBoundTheChannelSaysTheServerDoesNotSupportIt(ScramOptions $options): void
+    {
+        $context = $this->challenge->challenge(
+            null,
+            $options->setUsername(self::USERNAME),
+        );
+
+        self::assertStringStartsWith(
+            'y,,',
+            (string) $context->getResponse(),
+        );
+    }
+
+    /**
+     * @return array<string, array{ScramOptions}>
+     */
+    public static function bindingCapableOptions(): array
+    {
+        return [
+            'binding type' => [(new ScramOptions())->setCbindType('tls-exporter')],
+            'binding data' => [(new ScramOptions())->setCbindData('data')],
+        ];
+    }
+
+    public function testBindingClientRequiresABindingType(): void
+    {
+        $this->expectException(SaslException::class);
+
+        self::bindingClient()->challenge(
+            null,
+            (new ScramOptions())->setUsername(self::USERNAME)->setCbindData('data'),
+        );
+    }
+
+    public function testBindingClientRequiresBindingData(): void
+    {
+        $client = self::bindingClient();
+        $client->challenge(
+            null,
+            (new ScramOptions())
+                ->setUsername(self::USERNAME)
+                ->setCnonce(self::CNONCE)
+                ->setCbindType('tls-exporter'),
+        );
+
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('Channel binding data is required');
+
+        $client->challenge(
+            self::SERVER_FIRST,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
     }
 
     public function testClientThrowsExceptionWhenNonceDoesNotBeginWithClientNonce(): void
@@ -845,6 +970,49 @@ final class ScramChallengeTest extends TestCase
         );
     }
 
+    public function testServerIncludesClientFinalExtensionsInWhatTheProofCovers(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'n,,',
+            $this->clientFinalFor(
+                'n,,',
+                extensions: ',x=optional',
+            ),
+            new ScramOptions(),
+        );
+
+        self::assertTrue($context->isAuthenticated());
+    }
+
+    public function testServerRefusesAnExtensionTheProofDoesNotCover(): void
+    {
+        $context = $this->serverFinalFor(
+            self::server(),
+            'n,,',
+            str_replace(
+                ',p=',
+                ',x=injected,p=',
+                $this->clientFinalFor('n,,'),
+            ),
+            new ScramOptions(),
+        );
+
+        self::assertFalse($context->isAuthenticated());
+    }
+
+    public function testServerRefusesAnAttributeAfterTheProof(): void
+    {
+        $this->expectException(SaslException::class);
+
+        $this->serverFinalFor(
+            self::server(),
+            'n,,',
+            $this->clientFinalFor('n,,') . ',x=injected',
+            new ScramOptions(),
+        );
+    }
+
     public function testBindingServerRefusesDataSuppliedWithoutItsType(): void
     {
         $this->expectException(SaslException::class);
@@ -932,6 +1100,27 @@ final class ScramChallengeTest extends TestCase
         self::assertTrue($clientContext->isAuthenticated());
     }
 
+    private function clientAtClientFinal(): void
+    {
+        $this->challenge->challenge(
+            null,
+            (new ScramOptions())->setUsername(self::USERNAME)->setCnonce(self::CNONCE),
+        );
+        $this->challenge->challenge(
+            self::SERVER_FIRST,
+            (new ScramOptions())->setPassword(self::PASSWORD),
+        );
+    }
+
+    private static function bindingClient(): ScramChallenge
+    {
+        return new ScramChallenge(
+            false,
+            HashAlgorithm::SHA1,
+            true,
+        );
+    }
+
     private static function server(): ScramChallenge
     {
         return new ScramChallenge(
@@ -978,9 +1167,10 @@ final class ScramChallengeTest extends TestCase
     private function clientFinalFor(
         string $gs2Header,
         string $cbindData = '',
+        string $extensions = '',
     ): string {
         $nonce = self::CNONCE . self::SNONCE;
-        $withoutProof = 'c=' . base64_encode($gs2Header . $cbindData) . ',r=' . $nonce;
+        $withoutProof = 'c=' . base64_encode($gs2Header . $cbindData) . ',r=' . $nonce . $extensions;
         $authMessage = 'n=user,r=' . self::CNONCE . ',' . self::SERVER_FIRST . ',' . $withoutProof;
         $saltedPassword = hash_pbkdf2(
             'sha1',

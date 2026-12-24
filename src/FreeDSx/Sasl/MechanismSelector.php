@@ -26,6 +26,30 @@ use FreeDSx\Sasl\Options\SelectOptions;
 final readonly class MechanismSelector
 {
     /**
+     * The mechanisms from most to least preferred, an order RFC 4422 leaves to the client.
+     */
+    private const PREFERENCE = [
+        MechanismName::EXTERNAL,
+        // A server that can bind the channel refuses a capable client that does not, so these outrank any hash.
+        MechanismName::SCRAM_SHA3_512_PLUS,
+        MechanismName::SCRAM_SHA512_PLUS,
+        MechanismName::SCRAM_SHA384_PLUS,
+        MechanismName::SCRAM_SHA256_PLUS,
+        MechanismName::SCRAM_SHA224_PLUS,
+        MechanismName::SCRAM_SHA1_PLUS,
+        MechanismName::SCRAM_SHA3_512,
+        MechanismName::SCRAM_SHA512,
+        MechanismName::SCRAM_SHA384,
+        MechanismName::SCRAM_SHA256,
+        MechanismName::SCRAM_SHA224,
+        MechanismName::SCRAM_SHA1,
+        MechanismName::DIGEST_MD5,
+        MechanismName::CRAM_MD5,
+        MechanismName::PLAIN,
+        MechanismName::ANONYMOUS,
+    ];
+
+    /**
      * @param MechanismInterface[] $mechanisms
      */
     public function __construct(private readonly array $mechanisms)
@@ -41,82 +65,24 @@ final readonly class MechanismSelector
         array $choices = [],
         ?SelectOptions $options = null,
     ): MechanismInterface {
-        $available = $this->getAvailableMechsFromChoices($choices, $options);
-
-        return $this->selectMech($available);
-    }
-
-    /**
-     * From RFC 4422:
-     *
-     *   Mechanism negotiation is protocol specific.
-     *
-     *   Commonly, a protocol will specify that the server advertises
-     *   supported and available mechanisms to the client via some facility
-     *   provided by the protocol, and the client will then select the "best"
-     *   mechanism from this list that it supports and finds suitable.
-     *
-     * So basically we are on our own in determining the best available mechanism from a list. This really seems like
-     * something that should have been included in the RFC. There is SSF, but that was never formalized into an RFC and
-     * some vendors have different ways of calculating it, making it somewhat less meaningful.
-     *
-     * @param MechanismInterface[] $available
-     *
-     * @throws SaslException
-     */
-    private function selectMech(array $available): MechanismInterface
-    {
-        # We sort the mechanisms by:
-        #  1. Key size first.
-        #  2. Privacy / encryption support.
-        #  3. Integrity / signing support.
-        #  4. Authentication support (anonymous should be at the bottom...)
-        #  5. Authentication that is not plain text.
-        usort(
-            $available,
-            static function (MechanismInterface $a, MechanismInterface $b): int {
-                $sa = $a->securityStrength();
-                $sb = $b->securityStrength();
-
-                # We need to invert the boolean checks, expect for plain text (logic is already inverted).
-                return (int) !$sa->supportsPrivacy() <=> (int) !$sb->supportsPrivacy()
-                    ?: (int) !$sa->supportsIntegrity() <=> (int) !$sb->supportsIntegrity()
-                    ?: $sa->maxKeySize() <=> $sb->maxKeySize()
-                    ?: (int) !$sa->supportsAuth() <=> (int) !$sb->supportsAuth()
-                    ?: (int) $sa->isPlainTextAuth() <=> (int) $sb->isPlainTextAuth();
-            },
+        $options ??= new SelectOptions();
+        $available = array_filter(
+            $this->filterFromChoices($choices),
+            fn (MechanismInterface $mech): bool => $this->isUsable(
+                $mech,
+                $options,
+            ),
         );
-        $first = array_shift($available);
 
-        if (!$first instanceof MechanismInterface) {
-            throw new SaslException('No supported SASL mechanisms could be found.');
+        foreach (self::PREFERENCE as $name) {
+            foreach ($available as $mech) {
+                if ($mech->getName() === $name) {
+                    return $mech;
+                }
+            }
         }
 
-        return $first;
-    }
-
-    /**
-     * @param MechanismName[] $choices
-     *
-     * @return MechanismInterface[]
-     *
-     * @throws SaslException
-     */
-    private function getAvailableMechsFromChoices(
-        array $choices,
-        ?SelectOptions $options,
-    ): array {
-        $available = $this->filterFromChoices($choices);
-        if (count($available) === 0) {
-            $this->throwException($choices);
-        }
-
-        $available = $this->filterOptions($available, $options);
-        if (count($available) === 0) {
-            $this->throwException($choices);
-        }
-
-        return $available;
+        $this->throwNoneFound($choices);
     }
 
     /**
@@ -129,52 +95,48 @@ final readonly class MechanismSelector
         if (count($choices) === 0) {
             return $this->mechanisms;
         }
-        $filtered = [];
 
-        foreach ($this->mechanisms as $mech) {
-            if (in_array($mech->getName(), $choices, true)) {
-                $filtered[] = $mech;
-            }
+        return array_filter(
+            $this->mechanisms,
+            static fn (MechanismInterface $mech): bool => in_array(
+                $mech->getName(),
+                $choices,
+                true,
+            ),
+        );
+    }
+
+    private function isUsable(
+        MechanismInterface $mech,
+        SelectOptions $options,
+    ): bool {
+        if ($mech->getName()->isChannelBinding() && !$options->isUseChannelBinding()) {
+            return false;
+        }
+        if ($mech->getName() === MechanismName::EXTERNAL && !$options->isUseExternal()) {
+            return false;
         }
 
-        return $filtered;
+        return $this->hasSecurityLayer(
+            $mech,
+            $options,
+        );
     }
 
     /**
-     * @param MechanismInterface[] $available
-     *
-     * @return MechanismInterface[]
+     * Whether the mechanism offers one of the security layers asked for, if any were.
      */
-    private function filterOptions(
-        array $available,
-        ?SelectOptions $options,
-    ): array {
-        $useIntegrity = $options?->isUseIntegrity() ?? false;
-        $usePrivacy = $options?->isUsePrivacy() ?? false;
-
-        # Don't need to worry whether it supports integrity or privacy...
-        if (!$useIntegrity && !$usePrivacy) {
-            return $available;
+    private function hasSecurityLayer(
+        MechanismInterface $mech,
+        SelectOptions $options,
+    ): bool {
+        if (!$options->isUseIntegrity() && !$options->isUsePrivacy()) {
+            return true;
         }
-        $supportsInt = [];
-        $supportsPriv = [];
+        $strength = $mech->securityStrength();
 
-        # Filter to those only those supporting integrity...
-        if ($useIntegrity) {
-            $supportsInt = array_filter(
-                $available,
-                static fn (MechanismInterface $mech): bool => $mech->securityStrength()->supportsIntegrity(),
-            );
-        }
-        # Filter to those only supporting privacy...
-        if ($usePrivacy) {
-            $supportsPriv = array_filter(
-                $available,
-                static fn (MechanismInterface $mech): bool => $mech->securityStrength()->supportsPrivacy(),
-            );
-        }
-
-        return array_unique(array_merge($supportsInt, $supportsPriv), SORT_REGULAR);
+        return ($options->isUseIntegrity() && $strength->supportsIntegrity())
+            || ($options->isUsePrivacy() && $strength->supportsPrivacy());
     }
 
     /**
@@ -182,9 +144,12 @@ final readonly class MechanismSelector
      *
      * @throws SaslException
      */
-    private function throwException(array $choices = []): void
+    private function throwNoneFound(array $choices): never
     {
-        $names = array_map(static fn (MechanismName $name): string => $name->value, $choices);
+        $names = array_map(
+            static fn (MechanismName $name): string => $name->value,
+            $choices,
+        );
 
         throw new SaslException(sprintf(
             'No supported SASL mechanisms could be found from the provided choices: %s',

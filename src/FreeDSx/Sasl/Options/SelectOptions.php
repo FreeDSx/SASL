@@ -24,6 +24,10 @@ final class SelectOptions
 
     private bool $usePrivacy = false;
 
+    private bool $useChannelBinding = false;
+
+    private bool $useExternal = false;
+
     public function isUseIntegrity(): bool
     {
         return $this->useIntegrity;
@@ -44,6 +48,36 @@ final class SelectOptions
     public function setUsePrivacy(bool $usePrivacy): self
     {
         $this->usePrivacy = $usePrivacy;
+
+        return $this;
+    }
+
+    public function isUseChannelBinding(): bool
+    {
+        return $this->useChannelBinding;
+    }
+
+    /**
+     * Whether channel binding data is available, which prefers the "-PLUS" mechanisms instead of leaving them out.
+     */
+    public function setUseChannelBinding(bool $useChannelBinding): self
+    {
+        $this->useChannelBinding = $useChannelBinding;
+
+        return $this;
+    }
+
+    public function isUseExternal(): bool
+    {
+        return $this->useExternal;
+    }
+
+    /**
+     * Whether a lower layer already established the identity, which prefers EXTERNAL instead of leaving it out.
+     */
+    public function setUseExternal(bool $useExternal): self
+    {
+        $this->useExternal = $useExternal;
 
         return $this;
     }

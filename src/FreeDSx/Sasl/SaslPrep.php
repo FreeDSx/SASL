@@ -21,11 +21,7 @@ use function is_string;
 /**
  * Implements the SASLprep string preparation profile (RFC 4013) over the stringprep framework (RFC 3454).
  *
- * Implements: B.1 map-to-nothing, C.1.2 space mapping, NFKC normalization, and prohibition checks C.2.1–C.2.2
- * (partial), C.3–C.4 (BMP only), C.5 (via UTF-8 validity), C.6–C.9.
- *
- * Known gaps: bidi check (RFC 3454 §6), supplementary-plane private use / non-character code
- * points (C.3/C.4), and non-C1 scattered control points (C.2.2). ASCII-only inputs are fully compliant.
+ * Unassigned code points (table A.1) are allowed, as the RFC has it for query strings but not for stored strings.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -47,19 +43,29 @@ final class SaslPrep
 
     /**
      * Single-pass pattern covering all RFC 4013 §2.3 prohibited ranges via named groups.
-     * C.2.1 (ASCII control) and C.2.2 (C1 control) share the 'control' group.
-     * C.5 (surrogates) is handled by mb_check_encoding rather than regex (PCRE2 disallows
-     * surrogate ranges in Unicode character classes, and valid UTF-8 cannot encode them anyway).
-     * See class docblock for remaining known gaps.
+     * C.2.1 (ASCII control) and C.2.2 (non-ASCII control) share the 'control' group.
+     * C.5 (surrogates) is handled by the UTF-8 check, since valid UTF-8 cannot encode them.
      */
     private const PROHIBITED_PATTERN =
-        '/(?P<control>[\x00-\x1F\x7F\x{0080}-\x{009F}])'      // C.2.1 + C.2.2
-        . '|(?P<private>[\x{E000}-\x{F8FF}])'                 // C.3
-        . '|(?P<nonchar>[\x{FDD0}-\x{FDEF}\x{FFFE}\x{FFFF}])' // C.4
+        '/(?P<control>[\x00-\x1F\x7F\x{0080}-\x{009F}\x{06DD}\x{070F}\x{180E}\x{2028}\x{2029}' // C.2.1 + C.2.2
+        . '\x{2061}-\x{2063}\x{1D173}-\x{1D17A}])'
+        . '|(?P<private>[\x{E000}-\x{F8FF}\x{F0000}-\x{FFFFD}\x{100000}-\x{10FFFD}])' // C.3
+        . '|(?P<nonchar>[\x{FDD0}-\x{FDEF}\x{FFFE}\x{FFFF}\x{1FFFE}\x{1FFFF}\x{2FFFE}\x{2FFFF}' // C.4
+        . '\x{3FFFE}\x{3FFFF}\x{4FFFE}\x{4FFFF}\x{5FFFE}\x{5FFFF}\x{6FFFE}\x{6FFFF}\x{7FFFE}\x{7FFFF}'
+        . '\x{8FFFE}\x{8FFFF}\x{9FFFE}\x{9FFFF}\x{AFFFE}\x{AFFFF}\x{BFFFE}\x{BFFFF}\x{CFFFE}\x{CFFFF}'
+        . '\x{DFFFE}\x{DFFFF}\x{EFFFE}\x{EFFFF}\x{FFFFE}\x{FFFFF}\x{10FFFE}\x{10FFFF}])'
         . '|(?P<plaintext>[\x{FFF9}-\x{FFFD}])'               // C.6
         . '|(?P<canonical>[\x{2FF0}-\x{2FFB}])'               // C.7
         . '|(?P<display>[\x{0340}\x{0341}\x{200E}\x{200F}\x{202A}-\x{202E}\x{206A}-\x{206F}])' // C.8
         . '|(?P<tagging>[\x{E0001}\x{E0020}-\x{E007F}])/u';   // C.9
+
+    private const RIGHT_TO_LEFT = '\p{bc:R}\p{bc:AL}';
+
+    /**
+     * Matches a string with no right-to-left characters, or with them at both ends and no left-to-right ones.
+     */
+    private const BIDIRECTIONAL_PATTERN = '/\A(?:[^' . self::RIGHT_TO_LEFT . ']*+'
+        . '|(?!.*\p{bc:L})[' . self::RIGHT_TO_LEFT . '](?:.*[' . self::RIGHT_TO_LEFT . '])?)\z/su';
 
     /**
      * Characters from RFC 3454 Table B.1 that are commonly mapped to nothing.
@@ -114,8 +120,6 @@ final class SaslPrep
         "\u{2008}", // PUNCTUATION SPACE
         "\u{2009}", // THIN SPACE
         "\u{200A}", // HAIR SPACE
-        "\u{2028}", // LINE SEPARATOR
-        "\u{2029}", // PARAGRAPH SEPARATOR
         "\u{202F}", // NARROW NO-BREAK SPACE
         "\u{205F}", // MEDIUM MATHEMATICAL SPACE
         "\u{3000}", // IDEOGRAPHIC SPACE
@@ -135,13 +139,20 @@ final class SaslPrep
 
     private const ERR_TAGGING = 'String contains a prohibited tagging character.';
 
+    private const ERR_BIDIRECTIONAL = 'String mixes right-to-left characters with others in a prohibited way.';
+
     /**
      * Prepares a string according to the SASLprep profile (RFC 4013).
      *
-     * @throws SaslException if the string is not valid UTF-8 or contains a prohibited character.
+     * @throws SaslException if the string is not valid UTF-8, contains a prohibited character, or fails the bidi check.
      */
     public static function prepare(string $input): string
     {
+        // Checked before anything is removed, as removing bytes could turn invalid UTF-8 into valid UTF-8.
+        if (preg_match('//u', $input) !== 1) {
+            throw new SaslException('The string is not valid UTF-8.');
+        }
+
         // Step 1: Map characters commonly mapped to nothing (RFC 3454 Table B.1).
         $input = str_replace(
             self::MAP_TO_NOTHING,
@@ -156,19 +167,33 @@ final class SaslPrep
             $input
         );
 
-        if (!mb_check_encoding($input, 'UTF-8')) {
-            throw new SaslException('The string is not valid UTF-8.');
-        }
-
         // Step 3: Unicode NFKC normalization (RFC 3454 §7).
         $input = self::normalize($input);
 
         // Step 4: Check for prohibited output characters (RFC 4013 §2.3).
         self::checkProhibited($input);
 
-        // @TODO Step 5: Bidirectional check (RFC 3454 §6).
+        // Step 5: Check the bidirectional rules (RFC 3454 §6).
+        self::checkBidirectional($input);
 
         return $input;
+    }
+
+    /**
+     * Checks that right-to-left text starts and ends the string, with no left-to-right text in it (RFC 3454 §6).
+     *
+     * @throws SaslException
+     */
+    private static function checkBidirectional(string $input): void
+    {
+        // ASCII always passes, and skipping it avoids needing PCRE2 10.40 for the properties in the pattern.
+        if (preg_match('/[^\x00-\x7F]/', $input) !== 1) {
+            return;
+        }
+
+        if (preg_match(self::BIDIRECTIONAL_PATTERN, $input) !== 1) {
+            throw new SaslException(self::ERR_BIDIRECTIONAL);
+        }
     }
 
     /**

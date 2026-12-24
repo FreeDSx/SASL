@@ -88,13 +88,13 @@ final class DigestMD5ChallengeTest extends TestCase
         self::assertSame(0, $context->get('seqnumrcv'));
     }
 
-    public function testVerificationIsDoneOnTheServerResponse(): void
+    public function testClientRefusesAServerWhoseRspauthDoesNotMatch(): void
     {
         $this->challenge->challenge($this->challengeData);
-        $context = $this->challenge->challenge($this->rspAuthData);
 
-        self::assertFalse($context->isAuthenticated());
-        self::assertFalse($context->hasSecurityLayer());
+        $this->expectException(SaslException::class);
+
+        $this->challenge->challenge($this->rspAuthData);
     }
 
     public function testAnExceptionIsThrownIfTheRspauthIsReceivedOutOfOrder(): void
@@ -154,10 +154,23 @@ final class DigestMD5ChallengeTest extends TestCase
 
     public function testIsCompleteIsNotTrueUntilTheRspauthIsProcessed(): void
     {
-        $context = $this->challenge->challenge($this->challengeData);
+        $options = (new DigestMD5Options())
+            ->setUsername('chris')
+            ->setPassword('secret')
+            ->setService('imap')
+            ->setHost('elwood.innosoft.com')
+            ->setCnonce('OA6MHXh6VqTrRk');
+
+        $context = $this->challenge->challenge(
+            'realm="elwood.innosoft.com",nonce="OA6MG9tEQGm2hh",qop="auth",algorithm=md5-sess,charset=utf-8',
+            $options,
+        );
         self::assertFalse($context->isComplete());
 
-        $context = $this->challenge->challenge($this->rspAuthData);
+        $context = $this->challenge->challenge(
+            'rspauth=ea40f60335c427b5527b84dbabcdfffd',
+            $options,
+        );
         self::assertTrue($context->isComplete());
     }
 }

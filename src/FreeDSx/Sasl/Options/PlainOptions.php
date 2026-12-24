@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Sasl\Options;
 
 use Closure;
+use SensitiveParameter;
 
 /**
  * Options for the PLAIN challenge.
@@ -53,7 +54,7 @@ final class PlainOptions implements ChallengeOptionsInterface
         return $this->password;
     }
 
-    public function setPassword(string $password): self
+    public function setPassword(#[SensitiveParameter] string $password): self
     {
         $this->password = $password;
 

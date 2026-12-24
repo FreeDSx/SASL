@@ -26,12 +26,13 @@ new Sasl(['supported' => ['DIGEST-MD5']]);
 
 // after
 use FreeDSx\Sasl\Mechanism\MechanismName;
+use FreeDSx\Sasl\Options\SaslOptions;
 
 $sasl->get(MechanismName::DIGEST_MD5);
 $sasl->supports(MechanismName::SCRAM_SHA256);
 $sasl->remove(MechanismName::PLAIN);
 $sasl->select([MechanismName::SCRAM_SHA256, MechanismName::PLAIN]);
-new Sasl(['supported' => [MechanismName::DIGEST_MD5]]);
+new Sasl(new SaslOptions(supported: [MechanismName::DIGEST_MD5]));
 ```
 
 ## Concrete classes are `final`
@@ -67,6 +68,14 @@ use FreeDSx\Sasl\Options\SelectOptions;
 $sasl->select($choices, (new SelectOptions())->setUseIntegrity(true));
 $sasl->select($choices, (new SelectOptions())->setUsePrivacy(true));
 ```
+
+The mechanism that gets selected has also changed:
+
+* SCRAM is preferred over DIGEST-MD5 and CRAM-MD5, with the strongest hash first.
+* The `-PLUS` mechanisms are left out unless you use `setUseChannelBinding(true)`.
+* EXTERNAL is left out unless you use `setUseExternal(true)`.
+
+To keep using a specific mechanism, get it by name with `Sasl::get()`.
 
 ### `ChallengeInterface::challenge()`
 
@@ -158,6 +167,8 @@ $challenge->challenge($clientFinal, (new ScramOptions())->setPassword('secret'))
 
 `cbind_type` → `setCbindType()`, `cbind_data` → `setCbindData()`.
 
+A client using a `-PLUS` mechanism must now set both, as the type no longer defaults to `tls-unique` and missing data is no longer sent as empty.
+
 #### DIGEST-MD5
 
 ```php
@@ -183,3 +194,11 @@ $challenge->challenge($received, (new DigestMD5Options())
 ```
 
 Key renames: `use_integrity` → `setUseIntegrity()`, `use_privacy` → `setUsePrivacy()`, `nonce_size` → `setNonceSize()`.
+
+A wrong `rspauth` value from the server now throws a `SaslException`, instead of only leaving the context unauthenticated.
+
+DIGEST-MD5 is also deprecated, as RFC 6331 moved it to Historic. Use a SCRAM mechanism instead.
+
+## SASLprep changes for SCRAM
+
+Usernames and passwords are now NFKC normalized, so some non-ASCII values produce a different proof than in 0.x. Values with any character RFC 4013 prohibits, or that break its rules for right-to-left text, are refused.

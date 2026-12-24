@@ -80,20 +80,34 @@ final class DigestMD5Challenge implements ChallengeInterface
             return $this->createClientResponse($message, $options);
         }
 
-        if ($message->has('rspauth') && $this->context->get('verification') === null) {
-            throw new SaslException('The rspauth value was received before the response was generated.');
-        }
-        if ($message->has('rspauth') && $message->get('rspauth') === $this->context->get('verification')) {
-            $this->context->setIsAuthenticated(true);
-            $this->context->setHasSecurityLayer($options->isUseIntegrity() || $options->isUsePrivacy());
-        }
+        $this->verifyRspAuth($message);
+        $this->context->setHasSecurityLayer($options->isUseIntegrity() || $options->isUsePrivacy());
         if ($this->context->hasSecurityLayer()) {
             $this->context->set('seqnumsnt', 0);
             $this->context->set('seqnumrcv', 0);
         }
-        $this->context->setIsComplete($message->has('rspauth'));
 
         return null;
+    }
+
+    /**
+     * Authenticates the server, which proves with the rspauth value that it knows the password too.
+     *
+     * @throws SaslException
+     */
+    private function verifyRspAuth(Message $message): void
+    {
+        $expected = $this->context->getStringOrFail(
+            'verification',
+            'The rspauth value was received before the response was generated.',
+        );
+        $this->context->setIsComplete(true);
+
+        if (!hash_equals($expected, $message->getString('rspauth'))) {
+            throw new SaslException('The rspauth value does not match the expected value.');
+        }
+
+        $this->context->setIsAuthenticated(true);
     }
 
     /**
@@ -224,7 +238,7 @@ final class DigestMD5Challenge implements ChallengeInterface
         # Generate our own response to compare against what we received from the client. If they do not match,
         # then the password was incorrect.
         $expected = DigestMD5Mechanism::computeResponse($password, $this->challenge, $received);
-        if ($expected !== $received->get('response')) {
+        if (!hash_equals($expected, $received->getString('response'))) {
             return null;
         }
 

@@ -21,6 +21,8 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Mechanism\PlainMechanism;
 use FreeDSx\Sasl\MechanismSelector;
 use FreeDSx\Sasl\Options\SelectOptions;
+use FreeDSx\Sasl\Sasl;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class MechanismSelectorTest extends TestCase
@@ -111,5 +113,84 @@ final class MechanismSelectorTest extends TestCase
         $this->expectException(SaslException::class);
 
         $this->selector->select([MechanismName::SCRAM_SHA1]);
+    }
+
+    /**
+     * @param MechanismName[] $offered
+     */
+    #[DataProvider('preferenceCases')]
+    public function testSelectPrefersTheStrongestUsableMechanism(
+        array $offered,
+        SelectOptions $options,
+        MechanismName $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            (new Sasl())->select(
+                $offered,
+                $options,
+            )->getName(),
+        );
+    }
+
+    /**
+     * @param MechanismName[] $offered
+     */
+    #[DataProvider('unusableCases')]
+    public function testSelectLeavesOutAMechanismThatNeedsMoreThanAPassword(array $offered): void
+    {
+        $this->expectException(SaslException::class);
+
+        (new Sasl())->select($offered);
+    }
+
+    /**
+     * @return array<string, array{MechanismName[], SelectOptions, MechanismName}>
+     */
+    public static function preferenceCases(): array
+    {
+        return [
+            'SCRAM over DIGEST-MD5' => [
+                [MechanismName::DIGEST_MD5, MechanismName::SCRAM_SHA256],
+                new SelectOptions(),
+                MechanismName::SCRAM_SHA256,
+            ],
+            'SCRAM over CRAM-MD5 and EXTERNAL' => [
+                [MechanismName::CRAM_MD5, MechanismName::EXTERNAL, MechanismName::SCRAM_SHA1],
+                new SelectOptions(),
+                MechanismName::SCRAM_SHA1,
+            ],
+            'the stronger SCRAM hash' => [
+                [MechanismName::SCRAM_SHA1, MechanismName::SCRAM_SHA256, MechanismName::SCRAM_SHA512],
+                new SelectOptions(),
+                MechanismName::SCRAM_SHA512,
+            ],
+            'no channel binding without binding data' => [
+                [MechanismName::SCRAM_SHA512_PLUS, MechanismName::SCRAM_SHA256],
+                new SelectOptions(),
+                MechanismName::SCRAM_SHA256,
+            ],
+            'channel binding over a stronger hash with binding data' => [
+                [MechanismName::SCRAM_SHA512, MechanismName::SCRAM_SHA1_PLUS],
+                (new SelectOptions())->setUseChannelBinding(true),
+                MechanismName::SCRAM_SHA1_PLUS,
+            ],
+            'EXTERNAL when asked for' => [
+                [MechanismName::SCRAM_SHA512, MechanismName::EXTERNAL],
+                (new SelectOptions())->setUseExternal(true),
+                MechanismName::EXTERNAL,
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, array{MechanismName[]}>
+     */
+    public static function unusableCases(): array
+    {
+        return [
+            'only channel binding' => [[MechanismName::SCRAM_SHA256_PLUS]],
+            'only EXTERNAL' => [[MechanismName::EXTERNAL]],
+        ];
     }
 }

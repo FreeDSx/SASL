@@ -17,6 +17,7 @@ use FreeDSx\Sasl\Encoder\ScramEncoder;
 use FreeDSx\Sasl\Exception\SaslEncodingException;
 use FreeDSx\Sasl\Message;
 use FreeDSx\Sasl\SaslContext;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ScramEncoderTest extends TestCase
@@ -94,6 +95,48 @@ final class ScramEncoderTest extends TestCase
             'clientnonce',
             $decoded->get('r'),
         );
+    }
+
+    public function testDecodeUnescapesTheAuthzIdButKeepsTheGs2HeaderAsReceived(): void
+    {
+        $decoded = $this->encoder->decode(
+            'n,a=dn:cn=3Dadmin=2Cdc=3Dexample,n=user,r=clientnonce',
+            $this->context,
+        );
+
+        self::assertSame(
+            'dn:cn=admin,dc=example',
+            $decoded->get(SaslContext::AUTHZID),
+        );
+        self::assertSame(
+            'n,a=dn:cn=3Dadmin=2Cdc=3Dexample,',
+            $decoded->get('gs2-header'),
+        );
+    }
+
+    #[DataProvider('invalidNames')]
+    public function testDecodeRefusesAnInvalidName(string $clientFirst): void
+    {
+        $this->expectException(SaslEncodingException::class);
+
+        $this->encoder->decode(
+            $clientFirst,
+            $this->context,
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidNames(): array
+    {
+        return [
+            'unknown escape in the username' => ['n,,n=us=20er,r=clientnonce'],
+            'bare equals sign in the username' => ['n,,n=user=,r=clientnonce'],
+            'empty username' => ['n,,n=,r=clientnonce'],
+            'unknown escape in the authzid' => ['n,a=ad=20min,n=user,r=clientnonce'],
+            'empty authzid' => ['n,a=,n=user,r=clientnonce'],
+        ];
     }
 
     public function testDecodeClientFirstMessageWithoutAnAuthzIdHasNone(): void
