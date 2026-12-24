@@ -24,6 +24,10 @@ use PHPUnit\Framework\TestCase;
 
 final class DigestMD5ChallengeTest extends TestCase
 {
+    private const CLIENT_RESPONSE = 'charset=utf-8,username="chris",realm="elwood.innosoft.com",'
+        . 'nonce="OA6MG9tEQGm2hh",nc=00000001,cnonce="OA6MHXh6VqTrRk",digest-uri="imap/elwood.innosoft.com",'
+        . 'response=d388dad90d4bbd760a152321f2143af7,qop=auth';
+
     private DigestMD5Challenge $challenge;
 
     private DigestMD5Encoder $encoder;
@@ -147,6 +151,51 @@ final class DigestMD5ChallengeTest extends TestCase
         );
 
         self::assertFalse($context->isAuthenticated());
+    }
+
+    #[DataProvider('completedExchanges')]
+    public function testServerRefusesAnyMessageOnceTheExchangeIsComplete(
+        string $password,
+        bool $isAuthenticated,
+        ?string $received,
+    ): void {
+        $options = (new DigestMD5Options())
+            ->setPassword($password)
+            ->setNonce('OA6MG9tEQGm2hh')
+            ->setRealm('elwood.innosoft.com');
+        $server = new DigestMD5Challenge(true);
+        $server->challenge(
+            null,
+            $options,
+        );
+        $context = $server->challenge(
+            self::CLIENT_RESPONSE,
+            $options,
+        );
+        self::assertSame(
+            $isAuthenticated,
+            $context->isAuthenticated(),
+        );
+
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('already complete');
+
+        $server->challenge(
+            $received,
+            $options,
+        );
+    }
+
+    /**
+     * @return array<string, array{string, bool, ?string}>
+     */
+    public static function completedExchanges(): array
+    {
+        return [
+            'another response after a success' => ['secret', true, self::CLIENT_RESPONSE],
+            'a new challenge after a success' => ['secret', true, null],
+            'another response after a failure' => ['wrong', false, self::CLIENT_RESPONSE],
+        ];
     }
 
     public function testIsCompleteIsNotTrueUntilTheRspauthIsProcessed(): void

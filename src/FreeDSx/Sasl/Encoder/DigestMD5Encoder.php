@@ -234,7 +234,10 @@ final class DigestMD5Encoder implements EncoderInterface
      */
     private function parseQuotedCommaList(): array
     {
-        return explode(',', $this->parseQuotedValue());
+        return array_map(
+            trim(...),
+            explode(',', $this->parseQuotedValue()),
+        );
     }
 
     /**

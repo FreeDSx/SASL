@@ -119,6 +119,53 @@ final class DigestMD5ExchangeTest extends TestCase
         self::assertNull($serverContext->getResponse());
     }
 
+    public function testServerRefusesASecondLoginOnTheSameExchange(): void
+    {
+        $serverOptions = (new DigestMD5Options())
+            ->setPassword('secret')
+            ->setRealm('example.com');
+        $server = $this->sasl->get(MechanismName::DIGEST_MD5)->challenge(serverMode: true);
+        $serverChallenge = $server->challenge(
+            null,
+            $serverOptions,
+        )->getResponse();
+        $validResponse = $this->sasl->get(MechanismName::DIGEST_MD5)->challenge()->challenge(
+            $serverChallenge,
+            (new DigestMD5Options())->setUsername('user')->setPassword('secret'),
+        )->getResponse();
+        $invalidResponse = $this->sasl->get(MechanismName::DIGEST_MD5)->challenge()->challenge(
+            $serverChallenge,
+            (new DigestMD5Options())->setUsername('root')->setPassword('wrong'),
+        )->getResponse();
+
+        $serverContext = $server->challenge(
+            $validResponse,
+            $serverOptions,
+        );
+        self::assertTrue($serverContext->isAuthenticated());
+
+        $this->expectException(SaslException::class);
+        $this->expectExceptionMessage('already complete');
+
+        $server->challenge(
+            $invalidResponse,
+            $serverOptions,
+        );
+    }
+
+    public function testClientAcceptsAQopListWithWhitespace(): void
+    {
+        $response = $this->sasl->get(MechanismName::DIGEST_MD5)->challenge()->challenge(
+            'realm="example.com",nonce="OA6MG9tEQGm2hh",qop="auth-int, auth",algorithm=md5-sess,charset=utf-8',
+            (new DigestMD5Options())->setUsername('user')->setPassword('secret')->setHost('ldap.example.com'),
+        )->getResponse();
+
+        self::assertStringContainsString(
+            'qop=auth,',
+            (string) $response,
+        );
+    }
+
     private function answerServer(
         ChallengeInterface $client,
         ChallengeInterface $server,
