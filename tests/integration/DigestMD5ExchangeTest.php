@@ -165,6 +165,19 @@ final class DigestMD5ExchangeTest extends TestCase
         );
     }
 
+    public function testClientUsesAuthWhenTheServerOmitsTheQop(): void
+    {
+        $response = $this->sasl->get(MechanismName::DIGEST_MD5)->challenge()->challenge(
+            'realm="example.com",nonce="OA6MG9tEQGm2hh",algorithm=md5-sess,charset=utf-8',
+            (new DigestMD5Options())->setUsername('user')->setPassword('secret')->setHost('ldap.example.com'),
+        )->getResponse();
+
+        self::assertStringContainsString(
+            'qop=auth,',
+            (string) $response,
+        );
+    }
+
     private function answerServer(
         ChallengeInterface $client,
         ChallengeInterface $server,

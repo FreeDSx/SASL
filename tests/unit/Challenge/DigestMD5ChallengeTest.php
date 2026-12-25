@@ -168,6 +168,7 @@ final class DigestMD5ChallengeTest extends TestCase
             'another response after a success' => ['secret', true, self::CLIENT_RESPONSE],
             'a new challenge after a success' => ['secret', true, null],
             'another response after a failure' => ['wrong', false, self::CLIENT_RESPONSE],
+            'a new challenge after a failure' => ['wrong', false, null],
         ];
     }
 

@@ -199,6 +199,8 @@ The integrity and privacy security layers have been removed, so use TLS to prote
 
 A wrong `rspauth` value from the server now throws a `SaslException`, instead of only leaving the context unauthenticated.
 
+A server now accepts a correct password with `qop=auth`, which it always refused before. Any message after the exchange is complete throws a `SaslException`, so use a new challenge object for each login.
+
 DIGEST-MD5 is also deprecated, as RFC 6331 moved it to Historic. Use a SCRAM mechanism instead.
 
 ## SASLprep changes for SCRAM

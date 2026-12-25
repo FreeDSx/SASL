@@ -15,7 +15,7 @@ CHANGELOG
 * Require a channel binding type and data for SCRAM `-PLUS` clients (see UPGRADE-1.0.md).
 * Apply NFKC normalization, prohibited characters, and bidirectional checks in SASLprep.
 * Prefer SCRAM in mechanism selection, with channel binding and EXTERNAL as opt-in (see UPGRADE-1.0.md).
-* Deprecate DIGEST-MD5 in favor of SCRAM, remove its security layers, and refuse a wrong `rspauth` from the server (see UPGRADE-1.0.md).
+* Deprecate DIGEST-MD5 in favor of SCRAM, remove its security layers, fix its server logins, and refuse a wrong `rspauth` from the server (see UPGRADE-1.0.md).
 
 0.2.1 (2026-03-22)
 ------------------
