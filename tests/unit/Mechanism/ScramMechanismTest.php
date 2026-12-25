@@ -74,13 +74,6 @@ final class ScramMechanismTest extends TestCase
         self::assertSame(0, $strength->maxKeySize());
     }
 
-    public function testSecurityLayerThrowsAnException(): void
-    {
-        $this->expectException(SaslException::class);
-
-        $this->mechanism->securityLayer();
-    }
-
     public function testChallengeReturnsScramChallenge(): void
     {
         self::assertInstanceOf(ScramChallenge::class, $this->mechanism->challenge());

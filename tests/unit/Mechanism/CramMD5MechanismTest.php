@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Sasl\Mechanism;
 
 use FreeDSx\Sasl\Challenge\CramMD5Challenge;
-use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\CramMD5Mechanism;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\TestCase;
@@ -37,13 +36,6 @@ final class CramMD5MechanismTest extends TestCase
         self::assertTrue($strength->supportsAuth());
         self::assertFalse($strength->isPlainTextAuth());
         self::assertSame(0, $strength->maxKeySize());
-    }
-
-    public function testSecurityThrowsAnException(): void
-    {
-        $this->expectException(SaslException::class);
-
-        $this->mechanism->securityLayer();
     }
 
     public function testChallenge(): void

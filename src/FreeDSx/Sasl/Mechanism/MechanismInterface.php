@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Sasl\Mechanism;
 
 use FreeDSx\Sasl\Challenge\ChallengeInterface;
-use FreeDSx\Sasl\Security\SecurityLayerInterface;
 use FreeDSx\Sasl\SecurityStrength;
 
 /**
@@ -38,9 +37,4 @@ interface MechanismInterface
      * Get the challenge object for this mechanism.
      */
     public function challenge(bool $serverMode = false): ChallengeInterface;
-
-    /**
-     * Get the security layer object for this mechanism.
-     */
-    public function securityLayer(): SecurityLayerInterface;
 }

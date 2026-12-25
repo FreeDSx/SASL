@@ -162,30 +162,8 @@ final readonly class MechanismSelector
         if ($mech->getName()->isChannelBinding() && !$options->isUseChannelBinding()) {
             return false;
         }
-        if ($mech->getName() === MechanismName::EXTERNAL && !$options->isUseExternal()) {
-            return false;
-        }
 
-        return $this->hasSecurityLayer(
-            $mech,
-            $options,
-        );
-    }
-
-    /**
-     * Whether the mechanism offers one of the security layers asked for, if any were.
-     */
-    private function hasSecurityLayer(
-        MechanismInterface $mech,
-        SelectOptions $options,
-    ): bool {
-        if (!$options->isUseIntegrity() && !$options->isUsePrivacy()) {
-            return true;
-        }
-        $strength = $mech->securityStrength();
-
-        return ($options->isUseIntegrity() && $strength->supportsIntegrity())
-            || ($options->isUsePrivacy() && $strength->supportsPrivacy());
+        return $mech->getName() !== MechanismName::EXTERNAL || $options->isUseExternal();
     }
 
     /**

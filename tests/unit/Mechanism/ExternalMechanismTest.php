@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Sasl\Mechanism;
 
 use FreeDSx\Sasl\Challenge\ExternalChallenge;
-use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\ExternalMechanism;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\TestCase;
@@ -40,13 +39,6 @@ final class ExternalMechanismTest extends TestCase
             0,
             $strength->maxKeySize(),
         );
-    }
-
-    public function testSecurityLayerThrowsAnException(): void
-    {
-        $this->expectException(SaslException::class);
-
-        $this->mechanism->securityLayer();
     }
 
     public function testChallengeReturnsTheExternalChallenge(): void

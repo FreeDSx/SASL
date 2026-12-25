@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Sasl\Mechanism;
 
 use FreeDSx\Sasl\Challenge\PlainChallenge;
-use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Mechanism\PlainMechanism;
 use PHPUnit\Framework\TestCase;
@@ -37,13 +36,6 @@ final class PlainMechanismTest extends TestCase
         self::assertTrue($strength->supportsAuth());
         self::assertTrue($strength->isPlainTextAuth());
         self::assertSame(0, $strength->maxKeySize());
-    }
-
-    public function testSecurityThrowsAnException(): void
-    {
-        $this->expectException(SaslException::class);
-
-        $this->mechanism->securityLayer();
     }
 
     public function testChallengeReturnsThePlainChallenge(): void

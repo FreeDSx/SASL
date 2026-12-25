@@ -16,7 +16,6 @@ namespace FreeDSx\Sasl\Mechanism;
 use FreeDSx\Sasl\Challenge\ChallengeInterface;
 use FreeDSx\Sasl\Challenge\ScramChallenge;
 use FreeDSx\Sasl\Exception\SaslException;
-use FreeDSx\Sasl\Security\SecurityLayerInterface;
 use FreeDSx\Sasl\SecurityStrength;
 
 /**
@@ -70,19 +69,6 @@ final readonly class ScramMechanism implements MechanismInterface
             isPlainTextAuth: false,
             maxKeySize: 0,
         );
-    }
-
-    /**
-     * SCRAM does not provide a post-authentication security layer.
-     *
-     * @throws SaslException
-     */
-    public function securityLayer(): SecurityLayerInterface
-    {
-        throw new SaslException(sprintf(
-            'The %s mechanism does not provide a security layer.',
-            $this->mechanism->value,
-        ));
     }
 
     public function __toString(): string

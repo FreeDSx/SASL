@@ -20,37 +20,9 @@ namespace FreeDSx\Sasl\Options;
  */
 final class SelectOptions
 {
-    private bool $useIntegrity = false;
-
-    private bool $usePrivacy = false;
-
     private bool $useChannelBinding = false;
 
     private bool $useExternal = false;
-
-    public function isUseIntegrity(): bool
-    {
-        return $this->useIntegrity;
-    }
-
-    public function setUseIntegrity(bool $useIntegrity): self
-    {
-        $this->useIntegrity = $useIntegrity;
-
-        return $this;
-    }
-
-    public function isUsePrivacy(): bool
-    {
-        return $this->usePrivacy;
-    }
-
-    public function setUsePrivacy(bool $usePrivacy): self
-    {
-        $this->usePrivacy = $usePrivacy;
-
-        return $this;
-    }
 
     public function isUseChannelBinding(): bool
     {

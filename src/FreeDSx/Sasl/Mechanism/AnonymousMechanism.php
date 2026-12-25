@@ -15,8 +15,6 @@ namespace FreeDSx\Sasl\Mechanism;
 
 use FreeDSx\Sasl\Challenge\AnonymousChallenge;
 use FreeDSx\Sasl\Challenge\ChallengeInterface;
-use FreeDSx\Sasl\Exception\SaslException;
-use FreeDSx\Sasl\Security\SecurityLayerInterface;
 use FreeDSx\Sasl\SecurityStrength;
 
 /**
@@ -45,10 +43,5 @@ final readonly class AnonymousMechanism implements MechanismInterface
             isPlainTextAuth: false,
             maxKeySize: 0,
         );
-    }
-
-    public function securityLayer(): SecurityLayerInterface
-    {
-        throw new SaslException('The ANONYMOUS mechanism does not support a security layer.');
     }
 }
