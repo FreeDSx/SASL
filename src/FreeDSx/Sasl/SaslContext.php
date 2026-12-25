@@ -31,8 +31,6 @@ final class SaslContext
 
     private bool $isComplete = false;
 
-    private bool $hasSecurityLayer = false;
-
     private bool $isServerMode = false;
 
     private ?string $response = null;
@@ -76,18 +74,6 @@ final class SaslContext
     public function setIsAuthenticated(bool $isAuthenticated): self
     {
         $this->isAuthenticated = $isAuthenticated;
-
-        return $this;
-    }
-
-    public function hasSecurityLayer(): bool
-    {
-        return $this->hasSecurityLayer;
-    }
-
-    public function setHasSecurityLayer(bool $hasSecurityLayer): self
-    {
-        $this->hasSecurityLayer = $hasSecurityLayer;
 
         return $this;
     }

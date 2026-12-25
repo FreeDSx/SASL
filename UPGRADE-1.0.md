@@ -66,7 +66,7 @@ $sasl->select($choices, ['use_privacy' => true]);
 $sasl->select($choices);
 ```
 
-Both options used to select DIGEST-MD5. No included mechanism has a security layer now, so asking for one with `SelectOptions` throws a `SaslException`. Use TLS to protect the connection instead.
+Both options have been removed along with the security layers. Use TLS to protect the connection instead.
 
 The mechanism that gets selected has also changed:
 
@@ -191,7 +191,11 @@ $challenge->challenge($received, (new DigestMD5Options())
 
 Key renames: `nonce_size` → `setNonceSize()`.
 
-The integrity and privacy security layers have been removed, along with the `cipher` and `maxbuf` options and the `DigestMD5SecurityLayer`, `SaslBuffer`, and `SaslBufferException` classes. Asking for a layer with `setUseIntegrity(true)`, `setUsePrivacy(true)`, or `DigestMD5Mechanism::securityLayer()` throws a `SaslException`. Use TLS to protect the connection instead.
+The integrity and privacy security layers have been removed, so use TLS to protect the connection instead. This also removes:
+
+* The `use_integrity`, `use_privacy`, `cipher`, and `maxbuf` options.
+* `MechanismInterface::securityLayer()`, and `hasSecurityLayer()` and `setHasSecurityLayer()` on `SaslContext`.
+* The `SecurityLayerInterface`, `DigestMD5SecurityLayer`, `SaslBuffer`, and `SaslBufferException` types.
 
 A wrong `rspauth` value from the server now throws a `SaslException`, instead of only leaving the context unauthenticated.
 

@@ -45,13 +45,6 @@ final class DigestMD5MechanismTest extends TestCase
         self::assertSame(0, $strength->maxKeySize());
     }
 
-    public function testSecurityThrowsAnException(): void
-    {
-        $this->expectException(SaslException::class);
-
-        $this->mech->securityLayer();
-    }
-
     public function testChallenge(): void
     {
         self::assertInstanceOf(DigestMD5Challenge::class, $this->mech->challenge());

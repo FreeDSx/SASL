@@ -56,10 +56,6 @@ final class DigestMD5Challenge implements ChallengeInterface
             $options ?? new DigestMD5Options(),
             DigestMD5Options::class,
         );
-        if ($resolved->isUseIntegrity() || $resolved->isUsePrivacy()) {
-            throw new SaslException('DIGEST-MD5 does not support a security layer.');
-        }
-
         $message = $received === null ? null : $this->encoder->decode($received, $this->context);
         $response = $this->context->isServerMode()
             ? $this->generateServerResponse($message, $resolved)

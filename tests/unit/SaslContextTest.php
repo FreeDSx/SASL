@@ -67,18 +67,6 @@ final class SaslContextTest extends TestCase
         self::assertSame('bar', $this->context->get('foo'));
     }
 
-    public function testSetHasSecurityLayer(): void
-    {
-        $this->context->setHasSecurityLayer(true);
-
-        self::assertTrue($this->context->hasSecurityLayer());
-    }
-
-    public function testHasSecurityLayer(): void
-    {
-        self::assertFalse($this->context->hasSecurityLayer());
-    }
-
     public function testGet(): void
     {
         self::assertSame('foo', $this->context->get('username'));

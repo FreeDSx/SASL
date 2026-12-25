@@ -71,33 +71,6 @@ final class DigestMD5ChallengeTest extends TestCase
         self::assertSame('ldap/foo.bar.local', $response->get('digest-uri'));
     }
 
-    #[DataProvider('securityLayerOptions')]
-    public function testARequestForASecurityLayerIsRefused(
-        bool $isServerMode,
-        DigestMD5Options $options,
-    ): void {
-        $this->expectException(SaslException::class);
-        $this->expectExceptionMessage('does not support a security layer');
-
-        (new DigestMD5Challenge($isServerMode))->challenge(
-            null,
-            $options,
-        );
-    }
-
-    /**
-     * @return array<string, array{bool, DigestMD5Options}>
-     */
-    public static function securityLayerOptions(): array
-    {
-        return [
-            'client integrity' => [false, (new DigestMD5Options())->setUseIntegrity(true)],
-            'client privacy' => [false, (new DigestMD5Options())->setUsePrivacy(true)],
-            'server integrity' => [true, (new DigestMD5Options())->setUseIntegrity(true)],
-            'server privacy' => [true, (new DigestMD5Options())->setUsePrivacy(true)],
-        ];
-    }
-
     public function testClientRefusesAServerWhoseRspauthDoesNotMatch(): void
     {
         $this->challenge->challenge($this->challengeData);

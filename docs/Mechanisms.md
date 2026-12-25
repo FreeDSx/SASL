@@ -34,8 +34,6 @@ The strongest SCRAM hash is preferred, followed by DIGEST-MD5, CRAM-MD5, PLAIN a
 |------------------------------|------------------------------------------------------------------------------------------|
 | `setUseChannelBinding(bool)` | Prefer the `-PLUS` mechanisms, for when you have channel binding data                    |
 | `setUseExternal(bool)`       | Prefer EXTERNAL, for when a lower layer (e.g. a TLS client certificate) identifies you   |
-| `setUseIntegrity(bool)`      | Only consider mechanisms with an integrity layer, which no included mechanism has        |
-| `setUsePrivacy(bool)`        | Only consider mechanisms with a privacy layer, which no included mechanism has           |
 
 An exception is thrown if only PLAIN or ANONYMOUS is left because SCRAM is offered with channel binding alone. Use `setUseChannelBinding(true)`, or get the mechanism by name. This does not apply if your `supported` list leaves out the `-PLUS` mechanism offered.
 

@@ -103,7 +103,6 @@ final class DigestMD5ExchangeTest extends TestCase
 
         self::assertTrue($serverContext->isAuthenticated());
         self::assertTrue($clientContext->isAuthenticated());
-        self::assertFalse($clientContext->hasSecurityLayer());
     }
 
     public function testServerRefusesAWrongPassword(): void

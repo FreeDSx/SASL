@@ -22,10 +22,6 @@ use SensitiveParameter;
  */
 final class DigestMD5Options implements ChallengeOptionsInterface
 {
-    private bool $useIntegrity = false;
-
-    private bool $usePrivacy = false;
-
     private string $service = 'ldap';
 
     private ?int $nonceSize = null;
@@ -41,36 +37,6 @@ final class DigestMD5Options implements ChallengeOptionsInterface
     private ?string $cnonce = null;
 
     private ?string $nonce = null;
-
-    public function isUseIntegrity(): bool
-    {
-        return $this->useIntegrity;
-    }
-
-    /**
-     * An integrity layer is not supported, so the challenge throws when this is true.
-     */
-    public function setUseIntegrity(bool $useIntegrity): self
-    {
-        $this->useIntegrity = $useIntegrity;
-
-        return $this;
-    }
-
-    public function isUsePrivacy(): bool
-    {
-        return $this->usePrivacy;
-    }
-
-    /**
-     * A privacy layer is not supported, so the challenge throws when this is true.
-     */
-    public function setUsePrivacy(bool $usePrivacy): self
-    {
-        $this->usePrivacy = $usePrivacy;
-
-        return $this;
-    }
 
     public function getService(): string
     {

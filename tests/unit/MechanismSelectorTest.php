@@ -17,14 +17,11 @@ use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\AnonymousMechanism;
 use FreeDSx\Sasl\Mechanism\CramMD5Mechanism;
 use FreeDSx\Sasl\Mechanism\DigestMD5Mechanism;
-use FreeDSx\Sasl\Mechanism\MechanismInterface;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Mechanism\PlainMechanism;
-use FreeDSx\Sasl\Mechanism\ScramMechanism;
 use FreeDSx\Sasl\MechanismSelector;
 use FreeDSx\Sasl\Options\SelectOptions;
 use FreeDSx\Sasl\Sasl;
-use FreeDSx\Sasl\SecurityStrength;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -56,55 +53,6 @@ final class MechanismSelectorTest extends TestCase
         self::assertSame(MechanismName::CRAM_MD5, $choice->getName());
     }
 
-    #[DataProvider('securityLayerCases')]
-    public function testSelectOnlyConsidersAMechanismWithTheSecurityLayerAskedFor(
-        bool $supportsIntegrity,
-        bool $supportsPrivacy,
-        SelectOptions $options,
-    ): void {
-        $layered = $this->createMock(MechanismInterface::class);
-        $layered->method('getName')
-            ->willReturn(MechanismName::DIGEST_MD5);
-        $layered->method('securityStrength')
-            ->willReturn(new SecurityStrength(
-                supportsIntegrity: $supportsIntegrity,
-                supportsPrivacy: $supportsPrivacy,
-                supportsAuth: true,
-                isPlainTextAuth: false,
-                maxKeySize: 128,
-            ));
-        $selector = new MechanismSelector([
-            new ScramMechanism(MechanismName::SCRAM_SHA256),
-            $layered,
-        ]);
-
-        self::assertSame(
-            $layered,
-            $selector->select(
-                [],
-                $options,
-            ),
-        );
-    }
-
-    /**
-     * @return array<string, array{bool, bool, SelectOptions}>
-     */
-    public static function securityLayerCases(): array
-    {
-        return [
-            'integrity' => [true, false, (new SelectOptions())->setUseIntegrity(true)],
-            'privacy' => [false, true, (new SelectOptions())->setUsePrivacy(true)],
-        ];
-    }
-
-    public function testSelectWithoutPrivacyOrIntegrityStillSelectsTheBetterChoiceForAuth(): void
-    {
-        $choice = $this->selector->select([], null);
-
-        self::assertSame(MechanismName::DIGEST_MD5, $choice->getName());
-    }
-
     public function testSelectChoosesAuthChoicesCorrectly(): void
     {
         $choice = $this->selector->select([MechanismName::ANONYMOUS, MechanismName::PLAIN, MechanismName::CRAM_MD5]);
@@ -117,26 +65,6 @@ final class MechanismSelectorTest extends TestCase
         $choice = $this->selector->select([MechanismName::ANONYMOUS, MechanismName::PLAIN]);
 
         self::assertSame(MechanismName::PLAIN, $choice->getName());
-    }
-
-    public function testSelectThrowsAnExceptionIfNoMechsMeetsIntegrityRequirements(): void
-    {
-        $this->expectException(SaslException::class);
-
-        $this->selector->select(
-            [MechanismName::ANONYMOUS, MechanismName::PLAIN, MechanismName::CRAM_MD5],
-            (new SelectOptions())->setUseIntegrity(true),
-        );
-    }
-
-    public function testSelectThrowsAnExceptionIfNoMechsMeetsPrivacyRequirements(): void
-    {
-        $this->expectException(SaslException::class);
-
-        $this->selector->select(
-            [MechanismName::ANONYMOUS, MechanismName::PLAIN, MechanismName::CRAM_MD5],
-            (new SelectOptions())->setUsePrivacy(true),
-        );
     }
 
     public function testSelectThrowsAnExceptionIfNoSupportedMechsAreFound(): void

@@ -17,7 +17,6 @@ use FreeDSx\Sasl\Challenge\ChallengeInterface;
 use FreeDSx\Sasl\Challenge\DigestMD5Challenge;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Message;
-use FreeDSx\Sasl\Security\SecurityLayerInterface;
 use FreeDSx\Sasl\SecurityStrength;
 
 /**
@@ -50,16 +49,6 @@ final readonly class DigestMD5Mechanism implements MechanismInterface
             isPlainTextAuth: false,
             maxKeySize: 0,
         );
-    }
-
-    /**
-     * The security layers of RFC 2831 are not implemented.
-     *
-     * @throws SaslException
-     */
-    public function securityLayer(): SecurityLayerInterface
-    {
-        throw new SaslException('DIGEST-MD5 does not support a security layer.');
     }
 
     public function __toString(): string
